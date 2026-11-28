@@ -326,6 +326,7 @@ function openConnection() {
     body: `<div class="hint" style="padding:0 0 14px">Cara gratis: buat spreadsheet kosong → Extensions → Apps Script → tempel kode di bawah → Deploy sebagai Web app, akses <b>Anyone</b> → salin URL hasil deploy ke sini.</div>
       <form id="connForm">
         <div class="field"><label for="sheetsUrl">URL Web App Apps Script</label><input id="sheetsUrl" type="url" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(s.sheetsUrl || '')}"></div>
+        <div class="field"><label for="sheetLink">URL Spreadsheet (opsional)</label><input id="sheetLink" type="url" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(s.sheetsId || '')}"><div class="sub">Dipakai untuk tombol "Buka Google Sheets".</div></div>
         <div class="field"><label>Script Apps Script</label><textarea id="scriptCode" readonly rows="7" style="font-family:ui-monospace,monospace;font-size:10px;line-height:1.35">${esc(APPS_SCRIPT)}</textarea><button type="button" class="btn btn-ghost full" id="copyScript" style="margin-top:7px">Salin kode Apps Script</button></div>
         <div class="field" style="display:flex;align-items:center;gap:9px"><input id="autoSync" type="checkbox" style="width:18px;height:18px;accent-color:var(--accent)" ${s.autoSync !== false ? 'checked' : ''}><label for="autoSync" style="margin:0">Sinkron otomatis tiap 5 menit</label></div>
         <div id="connError" class="hint" style="padding:0;color:var(--out);display:none"></div>
@@ -343,7 +344,7 @@ function openConnection() {
         }
         data().settings.sheetsUrl = url;
         data().settings.autoSync = $('#autoSync', sheet).checked;
-        data().settings.sheetsId = '';
+        data().settings.sheetsId = $('#sheetLink', sheet).value.trim();
         save(true); scheduleAutoSync(); closeSheet(); render(); toast(url ? 'Koneksi disimpan' : 'Koneksi dihapus');
       };
       $('#testConn', sheet).onclick = async () => {
