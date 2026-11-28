@@ -8,76 +8,68 @@
 
 import { data, settings, setSetting, save, replaceAll } from './store.js';
 import { toast } from './ui.js';
+import { guessIcon, has } from './icons.js';
 
 /* The exact script the user pastes into script.google.com.
    Kept in one place so the setup sheet and the docs never drift. */
-export const APPS_SCRIPT = `function doGet(e) {
-  return json({ ok: true, data: readAll() });
+export const APPS_SCRIPT = `// Duitku v2. Deploy from a bound spreadsheet as a Web app.
+// Keep the /exec URL private: anyone with it can read/write this backup.
+function doGet() {
+  return json({ ok: true, version: 2 });
 }
 
 function doPost(e) {
+  var lock;
   try {
     var body = JSON.parse(e.postData.contents);
     if (body.action === 'push') {
+      lock = LockService.getScriptLock();
+      lock.waitLock(10000);
       writeAll(body.data);
-      return json({ ok: true, rows: (body.data.transactions || []).length });
+      return json({ ok: true, rows: body.data.transactions.length });
     }
-    if (body.action === 'pull') {
-      return json({ ok: true, data: readAll() });
-    }
+    if (body.action === 'pull') return json({ ok: true, data: readAll() });
     return json({ ok: false, error: 'unknown action' });
   } catch (err) {
     return json({ ok: false, error: String(err) });
+  } finally {
+    if (lock) lock.releaseLock();
   }
 }
 
 function json(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
+  return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function sheet(name, headers) {
-  var ss = SpreadsheetApp.getActive();
-  var sh = ss.getSheetByName(name);
-  if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.appendRow(headers);
-    sh.setFrozenRows(1);
-  }
-  return sh;
-}
-
 function writeAll(d) {
-  var sh = sheet('transactions',
-    ['id','date','type','amount','category','note','createdAt']);
-  sh.clear();
-  sh.appendRow(['id','date','type','amount','category','note','createdAt']);
-  (d.transactions || []).forEach(function(t) {
-    sh.appendRow([t.id, t.date, t.type, t.amount, t.categoryName || t.categoryId, t.note, t.createdAt]);
+  var tables = {
+    transactions: ['id','date','type','amount','category','note','createdAt','categoryId'],
+    budgets: ['id','month','category','amount','categoryId'],
+    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId'],
+    categories: ['id','name','icon','color','type']
+  };
+  Object.keys(tables).forEach(function(name) {
+    if (!Array.isArray(d[name])) throw new Error('Invalid table: ' + name);
   });
-
-  var sb = sheet('budgets', ['id','month','category','amount']);
-  sb.clear();
-  sb.appendRow(['id','month','category','amount']);
-  (d.budgets || []).forEach(function(b) {
-    sb.appendRow([b.id, b.month, b.categoryName || b.categoryId, b.amount]);
-  });
-
-  var sr = sheet('bills',
-    ['id','name','amount','category','dueDay','frequency','lastPaid','active']);
-  sr.clear();
-  sr.appendRow(['id','name','amount','category','dueDay','frequency','lastPaid','active']);
-  (d.bills || []).forEach(function(b) {
-    sr.appendRow([b.id, b.name, b.amount, b.categoryName || b.categoryId,
-                  b.dueDay, b.frequency, b.lastPaid, b.active]);
-  });
-
-  var sc = sheet('categories', ['id','name','emoji','color','type']);
-  sc.clear();
-  sc.appendRow(['id','name','emoji','color','type']);
-  (d.categories || []).forEach(function(c) {
-    sc.appendRow([c.id, c.name, c.emoji, c.color, c.type]);
+  var ss = SpreadsheetApp.getActive();
+  Object.keys(tables).forEach(function(name) {
+    var headers = tables[name];
+    var rows = d[name].map(function(row) {
+      return headers.map(function(key) {
+        var value = key === 'category' ? (row.categoryName || row.categoryId) : row[key];
+        if (value == null) return '';
+        // Prevent text notes or category names from becoming formulas.
+        if (typeof value === 'string' && /^[=+@-]/.test(value)) return "'" + value;
+        return value;
+      });
+    });
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    sh.clearContents();
+    var range = sh.getRange(1, 1, rows.length + 1, headers.length);
+    range.setNumberFormat('@');
+    range.setValues([headers].concat(rows));
+    sh.setFrozenRows(1);
   });
 }
 
@@ -86,13 +78,13 @@ function readAll() {
   function rows(name) {
     var sh = ss.getSheetByName(name);
     if (!sh) return [];
-    var v = sh.getDataRange().getValues();
-    if (v.length < 2) return [];
-    var head = v.shift();
-    return v.filter(function(r){ return r[0] !== ''; }).map(function(r) {
-      var o = {};
-      head.forEach(function(h, i) { o[h] = r[i]; });
-      return o;
+    var values = sh.getDataRange().getValues();
+    if (values.length < 2) return [];
+    var headers = values.shift();
+    return values.filter(function(row) { return row[0] !== ''; }).map(function(row) {
+      var out = {};
+      headers.forEach(function(key, i) { out[key] = row[i]; });
+      return out;
     });
   }
   return {
@@ -106,8 +98,8 @@ function readAll() {
 
 /* ───────── transport ───────── */
 
-function endpoint() {
-  const url = (settings().sheetsUrl || '').trim();
+function endpoint(target = settings().sheetsUrl) {
+  const url = String(target || '').trim();
   if (!url) throw new Error('URL Google Sheets belum diatur.');
   if (!/^https:\/\/script\.google\.com\/macros\/s\//.test(url) &&
       !/^https:\/\/script\.googleusercontent\.com\//.test(url)) {
@@ -116,8 +108,8 @@ function endpoint() {
   return url;
 }
 
-async function post(body, timeoutMs = 20000) {
-  const url = endpoint();
+async function post(body, timeoutMs = 20000, target) {
+  const url = endpoint(target);
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
@@ -161,6 +153,11 @@ export function isConnected() {
   return !!(settings().sheetsUrl || '').trim();
 }
 
+export async function testConnection(url) {
+  const res = await post({ action: 'pull' }, 20000, url);
+  return { transactions: (res.data?.transactions || []).length };
+}
+
 export async function pushAll() {
   const res = await post({ action: 'push', data: denormalize() });
   setSetting('lastSync', new Date().toISOString());
@@ -174,8 +171,9 @@ export async function pullAll() {
     throw new Error('Sheet kosong — jalankan "Kirim ke Sheets" dulu.');
   }
   const d = data();
-  const catByName = new Map(d.categories.map(c => [c.name, c.id]));
-  const catById = new Map(d.categories.map(c => [c.id, c.id]));
+  const combinedCats = [...d.categories, ...(remote.categories || [])];
+  const catByName = new Map(combinedCats.map(c => [String(c.name), String(c.id)]));
+  const catById = new Map(combinedCats.map(c => [String(c.id), String(c.id)]));
 
   const mapCat = (v, fallback = 'c_lain') => {
     if (!v) return fallback;
@@ -188,7 +186,7 @@ export async function pullAll() {
       id: String(r.id),
       type: String(r.type) === 'income' ? 'income' : 'expense',
       amount: Math.abs(Math.round(Number(r.amount) || 0)),
-      categoryId: mapCat(r.category),
+      categoryId: mapCat(r.categoryId || r.category),
       note: String(r.note || ''),
       date: String(r.date).slice(0, 10),
       createdAt: r.createdAt ? String(r.createdAt) : new Date().toISOString(),
@@ -196,15 +194,16 @@ export async function pullAll() {
     budgets: (remote.budgets || []).map(r => ({
       id: String(r.id),
       month: String(r.month).slice(0, 7),
-      categoryId: mapCat(r.category),
+      categoryId: mapCat(r.categoryId || r.category),
       amount: Math.abs(Math.round(Number(r.amount) || 0)),
     })),
     bills: (remote.bills || []).map(r => ({
       id: String(r.id),
       name: String(r.name || ''),
       amount: Math.abs(Math.round(Number(r.amount) || 0)),
-      categoryId: mapCat(r.category),
+      categoryId: mapCat(r.categoryId || r.category),
       dueDay: Number(r.dueDay) || 1,
+      nextDueDate: r.nextDueDate ? String(r.nextDueDate).slice(0, 10) : '',
       frequency: ['monthly', 'weekly', 'yearly'].includes(String(r.frequency)) ? String(r.frequency) : 'monthly',
       lastPaid: r.lastPaid ? String(r.lastPaid).slice(0, 10) : null,
       active: r.active !== false && String(r.active) !== 'false',
@@ -217,8 +216,8 @@ export async function pullAll() {
   const remoteCats = (remote.categories || []).map(c => ({
     id: String(c.id),
     name: String(c.name || ''),
-    emoji: String(c.emoji || '📦'),
-    color: String(c.color || '#94a3b8'),
+    icon: has(c.icon) ? c.icon : guessIcon(c.name),
+    color: /^#[0-9a-f]{6}$/i.test(c.color || '') ? c.color : '#7d837e',
     type: String(c.type) === 'income' ? 'income' : 'expense',
   }));
   next.categories = remoteCats.length ? [...remoteCats, ...localOnly] : d.categories;
@@ -268,7 +267,8 @@ export function exportCsv() {
 
   const csv = [head, ...rows].map(r =>
     r.map(v => {
-      const s = String(v ?? '');
+      let s = String(v ?? '');
+      if (/^[=+@\-\t\r]/.test(s)) s = "'" + s;
       return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
     }).join(',')
   ).join('\r\n');
@@ -299,7 +299,10 @@ export function scheduleAutoSync() {
 
 export function debouncedPush() {
   clearTimeout(debouncedPush._t);
-  debouncedPush._t = setTimeout(() => { syncNow({ silent: true }); }, 2500);
+  if (!settings().autoSync || !isConnected()) return;
+  debouncedPush._t = setTimeout(() => {
+    if (settings().autoSync && isConnected()) syncNow({ silent: true });
+  }, 2500);
 }
 
 export { save };

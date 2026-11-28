@@ -35,21 +35,27 @@ export function parseAmount(raw) {
   else if (/(rb|ribu|k)$/.test(s)) { mult = 1e3; s = s.replace(/(rb|ribu|k)$/, ''); }
   else if (/(m|miliar)$/.test(s)) { mult = 1e9; s = s.replace(/(m|miliar)$/, ''); }
 
-  s = s.replace(/[^0-9,.\-]/g, '');
-  if (!s) return 0;
+  if (!/^-?\d+(?:[.,]\d+)*$/.test(s)) return 0;
 
   const hasDot = s.includes('.'), hasComma = s.includes(',');
   if (hasDot && hasComma) {
     // 1.234.567,89 → dots are thousands, comma is decimal
-    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
-    else s = s.replace(/,/g, '');
+    if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+      if (!/^-?\d{1,3}(?:\.\d{3})*,\d+$/.test(s)) return 0;
+      s = s.replace(/\./g, '').replace(',', '.');
+    } else {
+      if (!/^-?\d{1,3}(?:,\d{3})*\.\d+$/.test(s)) return 0;
+      s = s.replace(/,/g, '');
+    }
   } else if (hasComma) {
     // 1,5 or 1,500
+    if (s.split(',').length > 2 && !/^-?\d{1,3}(?:,\d{3})+$/.test(s)) return 0;
     const after = s.split(',').pop();
     s = after.length === 3 ? s.replace(/,/g, '') : s.replace(',', '.');
   } else if (hasDot) {
     // 1.500.000 (thousands) or 1.5 (decimal)
     const parts = s.split('.');
+    if (parts.length > 2 && !/^-?\d{1,3}(?:\.\d{3})+$/.test(s)) return 0;
     if (parts.length > 2 || parts[parts.length - 1].length === 3) s = s.replace(/\./g, '');
   }
   const n = parseFloat(s);
@@ -163,58 +169,72 @@ export function toast(msg, isErr = false) {
 /* ───────── modal sheet ───────── */
 
 let openSheetEl = null;
+let previousFocus = null;
 
-export function closeSheet() {
+export function closeSheet({ restoreFocus = true } = {}) {
   if (!openSheetEl) return;
   const bg = openSheetEl;
   openSheetEl = null;
-  bg.style.animation = 'fadeIn .16s reverse';
-  const sh = bg.querySelector('.sheet');
-  if (sh) sh.style.animation = 'slideUp .2s reverse';
-  setTimeout(() => bg.remove(), 170);
+  bg.cleanup?.();
+  bg.remove();
   document.body.style.overflow = '';
+  const shell = $('.shell');
+  if (shell) shell.inert = false;
+  if (restoreFocus && previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+  bg.dismiss?.();
 }
 
-/**
- * openSheet({ title, body, footer, onMount })
- * body/footer: HTML strings. Returns the .sheet element.
- */
-export function openSheet({ title, body = '', footer = '', onMount, big = false }) {
-  closeSheet();
+export function openSheet({ title, body = '', footer = '', onMount, onDismiss }) {
+  const opener = openSheetEl ? previousFocus : document.activeElement;
+  closeSheet({ restoreFocus: false });
+  previousFocus = opener;
   const bg = document.createElement('div');
   bg.className = 'modal-bg';
   bg.innerHTML = `
-    <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(title)}">
+    <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
       <div class="sheet-h">
-        <h3>${esc(title)}</h3>
-        <button class="sheet-x" aria-label="Tutup">&times;</button>
+        <h2 id="sheetTitle">${esc(title)}</h2>
+        <button class="sheet-x" type="button" aria-label="Tutup"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button>
       </div>
       <div class="sheet-b">${body}</div>
       ${footer ? `<div class="sheet-f">${footer}</div>` : ''}
     </div>`;
   $('#modalRoot').appendChild(bg);
   openSheetEl = bg;
+  bg.dismiss = onDismiss;
   document.body.style.overflow = 'hidden';
-
+  const shell = $('.shell');
+  if (shell) shell.inert = true;
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); closeSheet(); return; }
+    if (e.key !== 'Tab') return;
+    const focusable = [...bg.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex="0"]')].filter(el => el.offsetParent);
+    const first = focusable[0], last = focusable.at(-1);
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+  };
+  document.addEventListener('keydown', onKey);
+  bg.cleanup = () => document.removeEventListener('keydown', onKey);
   bg.addEventListener('click', e => { if (e.target === bg) closeSheet(); });
-  bg.querySelector('.sheet-x').addEventListener('click', closeSheet);
-
-  if (onMount) onMount(bg.querySelector('.sheet'), bg);
-  return bg.querySelector('.sheet');
+  bg.querySelector('.sheet-x').onclick = () => closeSheet();
+  const sheet = bg.querySelector('.sheet');
+  if (onMount) onMount(sheet, bg);
+  (bg.querySelector('input, select, textarea') || bg.querySelector('.sheet-x')).focus({ preventScroll: true });
+  return sheet;
 }
 
 export function confirmSheet({ title, message, confirmText = 'Hapus', danger = true }) {
   return new Promise(resolve => {
-    const sheet = openSheet({
+    openSheet({
       title,
-      body: `<p style="font-size:13.5px;color:var(--txt-dim);line-height:1.6">${message}</p>`,
-      footer: `<button class="btn btn-ghost" data-act="no">Batal</button>
-               <button class="btn ${danger ? 'btn-danger' : ''}" data-act="yes">${esc(confirmText)}</button>`,
+      body: `<p class="hint">${message}</p>`,
+      footer: `<button class="btn outline" data-act="no">Batal</button>
+               <button class="btn ${danger ? 'danger' : ''}" data-act="yes">${esc(confirmText)}</button>`,
+      onDismiss: () => resolve(false),
       onMount(sh) {
-        sh.querySelector('[data-act="no"]').onclick = () => { closeSheet(); resolve(false); };
-        sh.querySelector('[data-act="yes"]').onclick = () => { closeSheet(); resolve(true); };
-      }
+        sh.querySelector('[data-act="no"]').onclick = () => closeSheet();
+        sh.querySelector('[data-act="yes"]').onclick = () => { resolve(true); closeSheet(); };
+      },
     });
-    void sheet;
   });
 }

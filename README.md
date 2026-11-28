@@ -1,73 +1,73 @@
-# Duitku — catatan keuangan pribadi
+# Duitku
 
-Web app PWA mobile-first untuk:
+Pencatatan keuangan pribadi berbasis web, tanpa akun aplikasi dan tanpa backend berbayar.
 
-- catat pemasukan dan pengeluaran
-- kategori custom
-- ringkasan bulanan + grafik 6 bulan
-- anggaran per kategori
-- tagihan berulang dan tombol Bayar
-- pencarian/filter transaksi
-- ekspor CSV
-- offline-first: data langsung tersimpan di browser
-- backup/sinkronisasi ke Google Sheets milik sendiri lewat Apps Script
+- Pemasukan dan pengeluaran, kategori dengan ikon, pencarian dan filter.
+- Ringkasan bulanan, perbandingan dengan bulan sebelumnya, arus kas enam bulan.
+- Anggaran per kategori, penyalinan anggaran bulan lalu.
+- Tagihan mingguan, bulanan, dan tahunan dengan tanggal jatuh tempo lengkap.
+- Cadangan/pemulihan JSON, ekspor CSV, cadangan Google Sheets.
+- Tema terang/gelap, tampilan desktop dan HP, keyboard, PWA offline.
 
-## Jalankan lokal
+**Sumber data utama adalah browser pada perangkat ini.** Menghapus data situs, memakai mode privat, atau berganti browser tidak memindahkan catatan. Unduh JSON secara berkala atau gunakan Sheets.
 
-Tidak memakai framework atau dependency build.
+## Lokal
 
-```bash
-python3 -m http.server 4173
-# buka http://localhost:4173
+Tidak ada framework, proses build, CDN, atau dependency runtime. Font Public Sans disimpan lokal beserta lisensinya.
+
+```sh
+python3 -m http.server 4173 --bind 127.0.0.1
 ```
 
-`file://` tidak disarankan karena ES modules dan service worker butuh HTTP.
+Buka `http://127.0.0.1:4173/`. `file://` tidak mendukung alur ES modules dan service worker. HTTPS diperlukan di luar localhost.
 
-## Google Sheets gratis
+## Pengujian
 
-1. Buat Google Spreadsheet kosong.
-2. Buka **Extensions → Apps Script**.
-3. Salin kode dari `apps-script/Code.gs` ke editor Apps Script, lalu Save.
-4. **Deploy → New deployment → Web app**.
-5. Execute as: **Me**. Who has access: **Anyone**.
-6. Copy URL yang berakhir `/exec`.
-7. Di Duitku buka **Lainnya → Atur koneksi Google Sheets**, paste URL, lalu tes.
+Node.js 22 atau lebih baru. Dependensi npm hanya untuk pengujian.
 
-Apps Script akan membuat/mengisi tab `transactions`, `budgets`, `bills`, dan `categories`.
-Data utama tetap di browser. Gunakan tombol **Sinkronkan sekarang** setelah memakai perangkat lain. Untuk perubahan lokal yang ingin dicadangkan, aplikasi melakukan push otomatis setelah perubahan.
+```sh
+npm ci
+npm test
+# Jalankan server lokal pada terminal lain, lalu:
+npm run test:browser
+```
 
-> Web app Apps Script `Anyone` berarti siapa pun yang memiliki URL bisa memanggil endpoint. Jangan membagikan URL Web App. Untuk penggunaan pribadi, URL acak panjang ini berfungsi sebagai secret sederhana; kalau perlu privasi lebih kuat, tambahkan autentikasi sendiri sebelum deploy.
+Tes browser memakai Chromium sistem bila tersedia; alternatifnya jalankan `npx playwright install chromium` atau set `CHROMIUM_PATH`. Pengujian mencakup alur transaksi, tagihan, JSON/CSV, migrasi v1, mode gelap, aksesibilitas axe, layout 320–1440 px, dan offline. Integrasi Sheets diuji menggunakan **fixture transport dan adapter spreadsheet lokal**, bukan akun Google sungguhan.
 
-## Deploy gratis dengan GitHub Pages
+## Cadangan Google Sheets
 
-1. Buat repo GitHub, misalnya `duitku`.
-2. Upload seluruh isi folder ini ke branch `main`.
-3. Repo → **Settings → Pages**.
-4. Source: **Deploy from a branch** → `main` → `/ (root)` → Save.
-5. Buka URL Pages yang diberikan GitHub.
+1. Buat spreadsheet kosong khusus Duitku; jangan gunakan dokumen penting yang sudah memiliki tab bernama `transactions`, `budgets`, `bills`, atau `categories`.
+2. Buka **Extensions → Apps Script**, tempel `apps-script/Code.gs`, lalu simpan.
+3. **Deploy → New deployment → Web app**, **Execute as: Me**, **Who has access: Anyone**.
+4. Selesaikan otorisasi Google dan salin URL yang berakhir `/exec`.
+5. Di Duitku buka **Pengaturan → Google Sheets → Atur koneksi**. Isi URL Web App dan, bila perlu, URL spreadsheet.
+6. **Tes koneksi** hanya membaca respons; tidak menyimpan URL atau mengganti catatan lokal. Tekan **Simpan** untuk mengonfirmasi pengaturan.
+7. **Kirim cadangan ke Sheets** mengganti empat tab tersebut dengan data perangkat ini. **Pulihkan dari Sheets** melakukan arah sebaliknya, setelah konfirmasi.
 
-PWA membutuhkan HTTPS; GitHub Pages sudah HTTPS. Google Sheets URL tidak ditanam di repo—disimpan di localStorage browser.
+**Privasi:** endpoint Apps Script tidak memiliki login aplikasi. Siapa pun yang memegang URL `/exec` dapat membaca atau mengganti cadangan. Jangan bagikan URL, jangan commit pengaturan pribadi, dan jangan gunakan konfigurasi ini untuk data finansial bersama atau organisasi yang memerlukan autentikasi. JSON juga tidak dienkripsi. Tambahkan autentikasi sebelum penggunaan dengan kebutuhan keamanan lebih tinggi.
+
+Cadangan ini bukan sinkronisasi dua arah dengan resolusi konflik. Sebelum pindah perangkat, kirim dari perangkat lama, lalu pulihkan di perangkat baru. Jangan mengaktifkan cadangan otomatis pada beberapa perangkat sekaligus. Cadangan otomatis mengganti isi Sheets dengan data lokal; tidak menggabungkan perubahan dari perangkat lain.
+
+Untuk memperbarui Apps Script v1: unduh JSON terlebih dahulu, ganti kode dengan versi baru, lalu **Deploy → Manage deployments → Edit → New version**. Impor masih menerima kolom kategori versi lama. Tagihan tahunan/mingguan v1 yang belum memiliki tanggal lengkap perlu diperiksa di form edit karena versi lama tidak menyimpan anchor kalender yang memadai.
+
+## GitHub Pages
+
+Repo ini memakai branch **`master`**, sumber Pages **`/ (root)`**. Push ke branch tersebut memperbarui situs; tidak perlu build. Workflow `Verify` menjalankan tes terpisah.
+
+- Situs: https://esenef17.github.io/duitku/
+- Repo: https://github.com/esenef17/duitku
+
+Worker offline diperbarui lewat versi cache. Update tidak menghapus `duitku.v1` atau tema. Jika browser masih menampilkan versi lama, tutup lalu buka kembali situs atau refresh setelah worker selesai diperbarui.
 
 ## Struktur
 
-```text
-index.html
-styles.css
-manifest.webmanifest
-sw.js
-icons/icon.svg
-apps-script/Code.gs
-js/
-  app.js       # event wiring + forms
-  ui.js        # format, modal, toast, date helpers
-  store.js     # localStorage data model
-  views.js     # dashboard render
-  sheets.js    # Apps Script sync + CSV
-```
+- `index.html`, `styles.css`: tampilan responsif.
+- `js/app.js`: interaksi, form, tema, alat data.
+- `js/store.js`: penyimpanan lokal, migrasi dan validasi cadangan.
+- `js/views.js`: render dan ringkasan turunan.
+- `js/ui.js`, `js/icons.js`: komponen UI, formatter, ikon SVG.
+- `js/sheets.js`, `apps-script/Code.gs`: protokol cadangan dan script yang ditempel pengguna.
+- `sw.js`, `manifest.webmanifest`, `icons/`, `fonts/`: PWA dan aset offline.
+- `tests/`: regresi model, kontrak Sheets, dan browser.
 
-## Catatan data
-
-- IDR tanpa pecahan.
-- ID transaksi dibuat lokal.
-- Google Sheets adalah mirror/backup, bukan backend multi-user.
-- Jika ingin benar-benar multi-device bersamaan dengan konflik yang aman, tahap berikutnya sebaiknya pindah ke Supabase dengan login.
+Nominal disimpan sebagai rupiah bulat. “Selisih bulan ini” adalah pemasukan dikurangi pengeluaran pada bulan yang dipilih, bukan saldo rekening bank atau saldo akumulatif.

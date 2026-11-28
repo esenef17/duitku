@@ -1,68 +1,61 @@
-function doGet(e) {
-  return json({ ok: true, data: readAll() });
+// Duitku v2. Deploy from a bound spreadsheet as a Web app.
+// Keep the /exec URL private: anyone with it can read/write this backup.
+function doGet() {
+  return json({ ok: true, version: 2 });
 }
 
 function doPost(e) {
+  var lock;
   try {
     var body = JSON.parse(e.postData.contents);
     if (body.action === 'push') {
+      lock = LockService.getScriptLock();
+      lock.waitLock(10000);
       writeAll(body.data);
-      return json({ ok: true, rows: (body.data.transactions || []).length });
+      return json({ ok: true, rows: body.data.transactions.length });
     }
-    if (body.action === 'pull') {
-      return json({ ok: true, data: readAll() });
-    }
+    if (body.action === 'pull') return json({ ok: true, data: readAll() });
     return json({ ok: false, error: 'unknown action' });
   } catch (err) {
     return json({ ok: false, error: String(err) });
+  } finally {
+    if (lock) lock.releaseLock();
   }
 }
 
 function json(obj) {
-  return ContentService
-    .createTextOutput(JSON.stringify(obj))
+  return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
 }
 
-function sheet(name, headers) {
-  var ss = SpreadsheetApp.getActive();
-  var sh = ss.getSheetByName(name);
-  if (!sh) {
-    sh = ss.insertSheet(name);
-    sh.appendRow(headers);
-    sh.setFrozenRows(1);
-  }
-  return sh;
-}
-
 function writeAll(d) {
-  var sh = sheet('transactions', ['id','date','type','amount','category','note','createdAt']);
-  sh.clear();
-  sh.appendRow(['id','date','type','amount','category','note','createdAt']);
-  (d.transactions || []).forEach(function(t) {
-    sh.appendRow([t.id, t.date, t.type, t.amount, t.categoryName || t.categoryId, t.note, t.createdAt]);
+  var tables = {
+    transactions: ['id','date','type','amount','category','note','createdAt','categoryId'],
+    budgets: ['id','month','category','amount','categoryId'],
+    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId'],
+    categories: ['id','name','icon','color','type']
+  };
+  Object.keys(tables).forEach(function(name) {
+    if (!Array.isArray(d[name])) throw new Error('Invalid table: ' + name);
   });
-
-  var sb = sheet('budgets', ['id','month','category','amount']);
-  sb.clear();
-  sb.appendRow(['id','month','category','amount']);
-  (d.budgets || []).forEach(function(b) {
-    sb.appendRow([b.id, b.month, b.categoryName || b.categoryId, b.amount]);
-  });
-
-  var sr = sheet('bills', ['id','name','amount','category','dueDay','frequency','lastPaid','active']);
-  sr.clear();
-  sr.appendRow(['id','name','amount','category','dueDay','frequency','lastPaid','active']);
-  (d.bills || []).forEach(function(b) {
-    sr.appendRow([b.id, b.name, b.amount, b.categoryName || b.categoryId,
-                  b.dueDay, b.frequency, b.lastPaid, b.active]);
-  });
-
-  var sc = sheet('categories', ['id','name','emoji','color','type']);
-  sc.clear();
-  sc.appendRow(['id','name','emoji','color','type']);
-  (d.categories || []).forEach(function(c) {
-    sc.appendRow([c.id, c.name, c.emoji, c.color, c.type]);
+  var ss = SpreadsheetApp.getActive();
+  Object.keys(tables).forEach(function(name) {
+    var headers = tables[name];
+    var rows = d[name].map(function(row) {
+      return headers.map(function(key) {
+        var value = key === 'category' ? (row.categoryName || row.categoryId) : row[key];
+        if (value == null) return '';
+        // Prevent text notes or category names from becoming formulas.
+        if (typeof value === 'string' && /^[=+@-]/.test(value)) return "'" + value;
+        return value;
+      });
+    });
+    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+    sh.clearContents();
+    var range = sh.getRange(1, 1, rows.length + 1, headers.length);
+    range.setNumberFormat('@');
+    range.setValues([headers].concat(rows));
+    sh.setFrozenRows(1);
   });
 }
 
@@ -71,13 +64,13 @@ function readAll() {
   function rows(name) {
     var sh = ss.getSheetByName(name);
     if (!sh) return [];
-    var v = sh.getDataRange().getValues();
-    if (v.length < 2) return [];
-    var head = v.shift();
-    return v.filter(function(r){ return r[0] !== ''; }).map(function(r) {
-      var o = {};
-      head.forEach(function(h, i) { o[h] = r[i]; });
-      return o;
+    var values = sh.getDataRange().getValues();
+    if (values.length < 2) return [];
+    var headers = values.shift();
+    return values.filter(function(row) { return row[0] !== ''; }).map(function(row) {
+      var out = {};
+      headers.forEach(function(key, i) { out[key] = row[i]; });
+      return out;
     });
   }
   return {

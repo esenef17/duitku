@@ -3,25 +3,26 @@
    Everything the UI shows comes from here. Sheets is only a mirror.
    ═══════════════════════════════════════════════════════════════ */
 
-import { uid, todayISO, monthKeyOf, thisMonth, shiftMonth } from './ui.js';
+import { uid, todayISO, monthKeyOf, thisMonth, shiftMonth, isoOf, parseISO } from './ui.js';
+import { guessIcon } from './icons.js';
 
 const KEY = 'duitku.v1';
-const SCHEMA = 1;
+const SCHEMA = 2;
 
 export const DEFAULT_CATEGORIES = [
-  { id: 'c_makan',   name: 'Makan & Minum', emoji: '🍜', color: '#f97316', type: 'expense' },
-  { id: 'c_trans',   name: 'Transport',     emoji: '🛵', color: '#38bdf8', type: 'expense' },
-  { id: 'c_belanja', name: 'Belanja',       emoji: '🛍️', color: '#a78bfa', type: 'expense' },
-  { id: 'c_tagihan', name: 'Tagihan',       emoji: '🧾', color: '#f43f5e', type: 'expense' },
-  { id: 'c_rumah',   name: 'Rumah',         emoji: '🏠', color: '#22d3ee', type: 'expense' },
-  { id: 'c_sehat',   name: 'Kesehatan',     emoji: '💊', color: '#4ade80', type: 'expense' },
-  { id: 'c_hiburan', name: 'Hiburan',       emoji: '🎬', color: '#e879f9', type: 'expense' },
-  { id: 'c_produksi',name: 'Produksi',      emoji: '🎥', color: '#facc15', type: 'expense' },
-  { id: 'c_lain',    name: 'Lain-lain',     emoji: '📦', color: '#94a3b8', type: 'expense' },
-  { id: 'c_gaji',    name: 'Gaji',          emoji: '💼', color: '#34d399', type: 'income' },
-  { id: 'c_klien',   name: 'Klien',         emoji: '🤝', color: '#2dd4bf', type: 'income' },
-  { id: 'c_jual',    name: 'Penjualan',     emoji: '🏷️', color: '#86efac', type: 'income' },
-  { id: 'c_masuk',   name: 'Pemasukan lain',emoji: '➕', color: '#5eead4', type: 'income' },
+  { id: 'c_makan',    name: 'Makan & Minum',  icon: 'utensils',  color: '#c2693f', type: 'expense' },
+  { id: 'c_trans',    name: 'Transport',      icon: 'car',       color: '#4a7c8c', type: 'expense' },
+  { id: 'c_belanja',  name: 'Belanja',        icon: 'bag',       color: '#7c6a9c', type: 'expense' },
+  { id: 'c_tagihan',  name: 'Tagihan',        icon: 'receipt',   color: '#b4472f', type: 'expense' },
+  { id: 'c_rumah',    name: 'Rumah',          icon: 'home',      color: '#4f7a63', type: 'expense' },
+  { id: 'c_sehat',    name: 'Kesehatan',      icon: 'heart',     color: '#a8547a', type: 'expense' },
+  { id: 'c_hiburan',  name: 'Hiburan',        icon: 'film',      color: '#6b7a9c', type: 'expense' },
+  { id: 'c_produksi', name: 'Produksi',       icon: 'video',     color: '#8a6114', type: 'expense' },
+  { id: 'c_lain',     name: 'Lain-lain',      icon: 'box',       color: '#7d837e', type: 'expense' },
+  { id: 'c_gaji',     name: 'Gaji',           icon: 'briefcase', color: '#17795e', type: 'income' },
+  { id: 'c_klien',    name: 'Klien',          icon: 'handshake', color: '#2b6b6b', type: 'income' },
+  { id: 'c_jual',     name: 'Penjualan',      icon: 'tag',       color: '#4f7a63', type: 'income' },
+  { id: 'c_masuk',    name: 'Pemasukan lain', icon: 'wallet',    color: '#6b7a9c', type: 'income' },
 ];
 
 function blank() {
@@ -30,7 +31,7 @@ function blank() {
     transactions: [],
     categories: DEFAULT_CATEGORIES.map(c => ({ ...c })),
     budgets: [],          // {id, month:'YYYY-MM', categoryId, amount}
-    bills: [],            // {id, name, amount, categoryId, dueDay, dayOfMonth, frequency, lastPaid, active}
+    bills: [],            // {id, name, amount, categoryId, dueDay, frequency, lastPaid, active}
     settings: {
       currency: 'IDR',
       sheetsUrl: '',
@@ -46,17 +47,40 @@ let db = blank();
 
 /* ───────── load / save ───────── */
 
+/** v1 → v2: emoji categories become icon-keyed, muted palette. */
+function migrate(state) {
+  if (!state) return state;
+  if ((state.schema || 1) < 2) {
+    for (const c of state.categories || []) {
+      if (!c.icon) c.icon = guessIcon(c.name);
+      const legacyColors = ['#f97316','#38bdf8','#a78bfa','#f43f5e','#22d3ee','#4ade80','#e879f9','#facc15','#94a3b8','#34d399','#2dd4bf','#86efac','#5eead4'];
+      const original = DEFAULT_CATEGORIES.find(x => x.id === c.id);
+      if (original && legacyColors.includes(c.color)) c.color = original.color;
+      if (/^#[0-9a-f]{6}$/i.test(c.color || '') === false) c.color = '#7d837e';
+    }
+    state.schema = SCHEMA;
+  }
+  return state;
+}
+
 export function load() {
   try {
+    clearTimeout(saveTimer);
     const raw = localStorage.getItem(KEY);
+    db = blank();
     if (raw) {
-      const parsed = JSON.parse(raw);
+      const parsed = migrate(validateSnapshot(JSON.parse(raw)));
       db = { ...blank(), ...parsed };
       db.settings = { ...blank().settings, ...(parsed.settings || {}) };
       db.transactions ||= [];
       db.categories ||= DEFAULT_CATEGORIES.map(c => ({ ...c }));
       db.budgets ||= [];
       db.bills ||= [];
+      // guarantee every category has an icon key
+      for (const c of db.categories) {
+        if (!c.icon) c.icon = guessIcon(c.name);
+        if (!/^#[0-9a-f]{6}$/i.test(c.color || '')) c.color = '#7d837e';
+      }
     }
   } catch (e) {
     console.warn('load failed, starting fresh', e);
@@ -157,15 +181,21 @@ export function last6Months(endMonth = thisMonth()) {
 
 export function category(id) {
   return db.categories.find(c => c.id === id) ||
-    { id: id || 'c_lain', name: 'Tanpa kategori', emoji: '📦', color: '#94a3b8', type: 'expense' };
+    { id: id || 'c_lain', name: 'Tanpa kategori', icon: 'box', color: '#7d837e', type: 'expense' };
 }
 
 export function categories(type) {
   return type ? db.categories.filter(c => c.type === type) : db.categories.slice();
 }
 
-export function addCategory({ name, emoji = '📦', color = '#94a3b8', type = 'expense' }) {
-  const c = { id: uid('c_'), name: String(name).slice(0, 40), emoji, color, type };
+export function addCategory({ name, icon = 'box', color = '#7d837e', type = 'expense' }) {
+  const c = {
+    id: uid('c_'),
+    name: String(name).slice(0, 40),
+    icon,
+    color,
+    type,
+  };
   db.categories.push(c);
   save();
   return c;
@@ -227,14 +257,15 @@ export function copyBudgetsFrom(fromMonth, toMonth) {
 
 /* ───────── bills ───────── */
 
-export function addBill({ name, amount, categoryId = 'c_tagihan', dueDay = 1, frequency = 'monthly' }) {
+export function addBill({ name, amount, categoryId = 'c_tagihan', dueDay = 1, dueDate = '', frequency = 'monthly' }) {
   const b = {
     id: uid('r_'),
     name: String(name).slice(0, 60),
     amount: Math.abs(Math.round(Number(amount) || 0)),
     categoryId,
-    dueDay: Math.min(28, Math.max(1, Math.round(Number(dueDay) || 1))),
+    dueDay: dueDate ? parseISO(dueDate).getDate() : Math.min(31, Math.max(1, Math.round(Number(dueDay) || 1))),
     frequency: ['monthly', 'weekly', 'yearly'].includes(frequency) ? frequency : 'monthly',
+    nextDueDate: dueDate || '',
     lastPaid: null,
     active: true,
   };
@@ -258,28 +289,35 @@ export function deleteBill(id) {
 
 /** next due date (ISO) for a bill, relative to a reference date */
 export function nextDue(bill, fromISO = todayISO()) {
+  if (bill.nextDueDate) return bill.nextDueDate;
   const [y, m, d] = fromISO.split('-').map(Number);
+  const pad = n => String(n).padStart(2, '0');
+  const fmt = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
+
   if (bill.frequency === 'monthly') {
     let due = new Date(y, m - 1, Math.min(bill.dueDay, 28));
-    if (due < new Date(y, m - 1, d)) due = new Date(y, m, Math.min(bill.dueDay, 28));
-    return `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
+    if (bill.lastPaid && monthKeyOf(bill.lastPaid) === monthKeyOf(fromISO)) {
+      due = new Date(y, m, Math.min(bill.dueDay, 28));
+    }
+    return fmt(due);
   }
   if (bill.frequency === 'weekly') {
     const base = new Date(y, m - 1, d);
     const target = new Date(y, m - 1, Math.min(bill.dueDay, 28));
     while (target < base) target.setDate(target.getDate() + 7);
-    return `${target.getFullYear()}-${String(target.getMonth() + 1).padStart(2, '0')}-${String(target.getDate()).padStart(2, '0')}`;
+    return fmt(target);
   }
-  // yearly
   const due = new Date(y, m - 1, Math.min(bill.dueDay, 28));
   if (due < new Date(y, m - 1, d)) due.setFullYear(y + 1);
-  return `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
+  return fmt(due);
 }
 
 /** mark a bill paid → creates the transaction, returns it */
 export function payBill(id, dateISO = todayISO()) {
   const b = db.bills.find(x => x.id === id);
-  if (!b) return null;
+  if (!b || !b.active) return null;
+  const due = nextDue(b, dateISO);
+  if (b.lastPaid && due > dateISO) return null;
   const tx = addTx({
     type: 'expense',
     amount: b.amount,
@@ -287,6 +325,17 @@ export function payBill(id, dateISO = todayISO()) {
     note: b.name,
     date: dateISO,
   });
+  const start = parseISO(due);
+  const year = start.getFullYear();
+  if (b.frequency === 'weekly') {
+    start.setDate(start.getDate() + 7);
+    b.nextDueDate = isoOf(start);
+  } else {
+    const month = b.frequency === 'yearly' ? start.getMonth() : start.getMonth() + 1;
+    const nextYear = b.frequency === 'yearly' ? year + 1 : year;
+    const lastDay = new Date(nextYear, month + 1, 0).getDate();
+    b.nextDueDate = isoOf(new Date(nextYear, month, Math.min(b.dueDay, lastDay)));
+  }
   b.lastPaid = dateISO;
   save();
   return tx;
@@ -298,9 +347,43 @@ export function exportJSON() {
   return JSON.stringify(db, null, 2);
 }
 
+function validateSnapshot(next) {
+  const fail = () => { throw new Error('Berkas cadangan tidak valid.'); };
+  const validDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && isoOf(parseISO(value)) === value;
+  const amount = value => Number.isSafeInteger(value) && value >= 0;
+  if (!next || typeof next !== 'object' || !Array.isArray(next.transactions)) fail();
+  if (next.schema != null && (!Number.isInteger(next.schema) || next.schema > SCHEMA)) fail();
+  for (const key of ['transactions', 'categories', 'budgets', 'bills']) {
+    if (next[key] === undefined && key !== 'transactions') continue;
+    if (!Array.isArray(next[key])) fail();
+    const ids = new Set();
+    for (const row of next[key]) {
+      if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id || row.id.length > 100 || ids.has(row.id)) fail();
+      ids.add(row.id);
+      if (key !== 'categories' && !amount(row.amount)) fail();
+      if (key === 'transactions' && (!['income', 'expense'].includes(row.type) || !validDate(row.date) || (row.note != null && typeof row.note !== 'string') || (row.createdAt != null && typeof row.createdAt !== 'string'))) fail();
+      if (key === 'categories' && (typeof row.name !== 'string' || !['income', 'expense'].includes(row.type))) fail();
+      if (key === 'budgets' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(row.month)) fail();
+      if (key === 'bills' && (typeof row.name !== 'string' || !['monthly', 'weekly', 'yearly'].includes(row.frequency) || !Number.isInteger(row.dueDay) || row.dueDay < 1 || row.dueDay > 31 || (row.nextDueDate && !validDate(row.nextDueDate)))) fail();
+    }
+  }
+  if (next.settings != null && (typeof next.settings !== 'object' || Array.isArray(next.settings))) fail();
+  for (const key of ['sheetsUrl', 'sheetsId', 'currency', 'lastSync']) {
+    if (next.settings?.[key] != null && typeof next.settings[key] !== 'string') fail();
+  }
+  if (next.settings?.autoSync != null && typeof next.settings.autoSync !== 'boolean') fail();
+  return next;
+}
+
 export function replaceAll(next) {
-  db = { ...blank(), ...next };
-  db.settings = { ...blank().settings, ...(next.settings || {}) };
+  validateSnapshot(next);
+  const copy = JSON.parse(JSON.stringify(next));
+  db = migrate({ ...blank(), ...copy });
+  db.settings = { ...blank().settings, ...(copy.settings || {}) };
+  for (const c of db.categories) {
+    if (!c.icon) c.icon = guessIcon(c.name);
+    if (!/^#[0-9a-f]{6}$/i.test(c.color || '')) c.color = '#7d837e';
+  }
   save(true);
 }
 
