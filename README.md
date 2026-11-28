@@ -2,11 +2,15 @@
 
 Pencatatan keuangan pribadi berbasis web, tanpa akun aplikasi dan tanpa backend berbayar.
 
+- Dompet multi-rekening (bank, e-wallet, kartu kredit, tunai) dengan saldo per dompet.
+- Transfer antar dompet: uang berpindah, bukan pengeluaran.
+- Mutasi gaya rekening koran: saldo berjalan, saldo awal dan akhir per bulan, filter per dompet.
+- Utang dan piutang dengan pembayaran sebagian; pelunasan otomatis tercatat sebagai transaksi.
 - Pemasukan dan pengeluaran, kategori dengan ikon, pencarian dan filter.
 - Ringkasan bulanan, perbandingan dengan bulan sebelumnya, arus kas enam bulan.
 - Anggaran per kategori, penyalinan anggaran bulan lalu.
 - Tagihan mingguan, bulanan, dan tahunan dengan tanggal jatuh tempo lengkap.
-- Cadangan/pemulihan JSON, ekspor CSV, cadangan Google Sheets.
+- Impor CSV mutasi bank, cadangan/pemulihan JSON, ekspor CSV, cadangan Google Sheets.
 - Tema terang/gelap, tampilan desktop dan HP, keyboard, PWA offline.
 
 **Sumber data utama adalah browser pada perangkat ini.** Menghapus data situs, memakai mode privat, atau berganti browser tidak memindahkan catatan. Unduh JSON secara berkala atau gunakan Sheets.
@@ -36,13 +40,13 @@ Tes browser memakai Chromium sistem bila tersedia; alternatifnya jalankan `npx p
 
 ## Cadangan Google Sheets
 
-1. Buat spreadsheet kosong khusus Duitku; jangan gunakan dokumen penting yang sudah memiliki tab bernama `transactions`, `budgets`, `bills`, atau `categories`.
-2. Buka **Extensions → Apps Script**, tempel `apps-script/Code.gs`, lalu simpan.
+1. Buat spreadsheet kosong khusus Duitku; jangan gunakan dokumen penting yang sudah memiliki tab bernama `transactions`, `accounts`, `debts`, `budgets`, `bills`, atau `categories`.
+2. Buka **Extensions → Apps Script**, tempel `apps-script/Code.gs` (versi v3), lalu simpan.
 3. **Deploy → New deployment → Web app**, **Execute as: Me**, **Who has access: Anyone**.
 4. Selesaikan otorisasi Google dan salin URL yang berakhir `/exec`.
 5. Di Duitku buka **Pengaturan → Google Sheets → Atur koneksi**. Isi URL Web App dan, bila perlu, URL spreadsheet.
 6. **Tes koneksi** hanya membaca respons; tidak menyimpan URL atau mengganti catatan lokal. Tekan **Simpan** untuk mengonfirmasi pengaturan.
-7. **Kirim cadangan ke Sheets** mengganti empat tab tersebut dengan data perangkat ini. **Pulihkan dari Sheets** melakukan arah sebaliknya, setelah konfirmasi.
+7. **Kirim cadangan ke Sheets** mengganti enam tab tersebut dengan data perangkat ini. **Pulihkan dari Sheets** melakukan arah sebaliknya, setelah konfirmasi.
 
 **Privasi:** endpoint Apps Script tidak memiliki login aplikasi. Siapa pun yang memegang URL `/exec` dapat membaca atau mengganti cadangan. Jangan bagikan URL, jangan commit pengaturan pribadi, dan jangan gunakan konfigurasi ini untuk data finansial bersama atau organisasi yang memerlukan autentikasi. JSON juga tidak dienkripsi. Tambahkan autentikasi sebelum penggunaan dengan kebutuhan keamanan lebih tinggi.
 

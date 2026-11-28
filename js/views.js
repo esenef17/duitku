@@ -4,10 +4,12 @@
 
 import {
   $, rp, rpShort, pct, esc, fmtDateHuman, todayISO, thisMonth,
-  daysBetween, daysInMonth, monthLabelShort, isoOf,
+  daysBetween, daysInMonth, monthLabelShort, isoOf, fmtDate,
 } from './ui.js';
 import {
   data, txOfMonth, totals, byCategory, category, budgetOf, nextDue, last6Months,
+  accounts, account, balanceOf, totalBalance, statement, debts, remainingOf, debtSummary,
+  ACCOUNT_KIND_LABEL, ACCOUNT_KIND_ICON,
 } from './store.js';
 import { icon, categoryIcon } from './icons.js';
 
@@ -15,19 +17,19 @@ const MONTHS_FULL = ['Januari','Februari','Maret','April','Mei','Juni','Juli','A
 
 /* ═══════════ header ═══════════ */
 
-export function renderMonthLabel(month) {
+export function renderMonthLabel(month, { accountId = null } = {}) {
   const [y, m] = month.split('-').map(Number);
   $('#monthLabel').textContent = `${MONTHS_FULL[m - 1]} ${y}`;
 
   const isNow = month === thisMonth();
-  const next = $('#nextMonth');
-  next.disabled = isNow;
+  $('#nextMonth').disabled = isNow;
 
-  const sub = $('#monthSub');
   const days = daysInMonth(month);
   const passed = isNow ? new Date().getDate() : days;
-  const list = txOfMonth(month);
-  sub.textContent = list.length
+  const list = accountId
+    ? txOfMonth(month).filter(t => t.accountId === accountId || (t.type === 'transfer' && t.toAccountId === accountId))
+    : txOfMonth(month);
+  $('#monthSub').textContent = list.length
     ? `${list.length} transaksi · ${passed} hari`
     : `${days} hari`;
 }
@@ -40,8 +42,8 @@ export function renderHome(month) {
   const budgets = budgetOf(month);
   const budgetTotal = budgets.reduce((s, b) => s + b.amount, 0);
 
-  /* balance */
-  const balance = t.income - t.expense;
+  /* saldo seluruh dompet */
+  const balance = totalBalance();
   const el = $('#heroBalance');
   el.textContent = rp(balance);
   el.classList.toggle('neg', balance < 0);
@@ -51,7 +53,7 @@ export function renderHome(month) {
   const prev = totals(txOfMonth(prevMonth));
   const note = $('#heroDelta');
   if (!list.length) {
-    note.innerHTML = `<span>Belum ada catatan bulan ini.</span>`;
+    note.innerHTML = `<span>Belum ada mutasi bulan ini.</span>`;
   } else if (prev.income || prev.expense) {
     const diff = (t.income - t.expense) - (prev.income - prev.expense);
     const cls = diff >= 0 ? 'up' : 'down';
@@ -88,9 +90,14 @@ export function renderHome(month) {
   $('#mDaily').textContent = t.expense ? rp(Math.round(t.expense / Math.max(1, elapsed))) : '—';
 
   const cats = byCategory(list, 'expense');
-  $('#mTop').textContent = cats.length ? cats[0].category.name : '—';
+  const largest = list.filter(t => t.type === 'expense').reduce((best, t) => !best || t.amount > best.amount ? t : best, null);
+  $('#mTop').textContent = largest ? rpShort(largest.amount) : '—';
+  $('#mTop').title = largest ? rp(largest.amount) : '';
+  $('#mTopCat').textContent = largest ? category(largest.categoryId).name : '';
   $('#mCount').textContent = String(list.length);
 
+  renderAccounts();
+  renderDue();
   renderBars(month);
   renderBreakdown(cats, t.expense);
   renderRecent(list);
@@ -100,6 +107,46 @@ function shiftKey(key, delta) {
   const [y, m] = key.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
   return isoOf(d).slice(0, 7);
+}
+
+function renderAccounts() {
+  const el = $('#accountList');
+  const list = accounts();
+  el.innerHTML = list.map(a => {
+    const bal = balanceOf(a.id);
+    return `<button class="acct" type="button" data-account="${esc(a.id)}">
+      <span class="acct-ic" style="--c:${a.color}">${icon(ACCOUNT_KIND_ICON[a.kind] || 'wallet', 17)}</span>
+      <span class="acct-name">${esc(a.name)}<small>${ACCOUNT_KIND_LABEL[a.kind] || 'Lainnya'}</small></span>
+      <b class="acct-bal ${bal < 0 ? 'neg' : ''}">${rp(bal)}</b>
+    </button>`;
+  }).join('');
+}
+
+function renderDue() {
+  const el = $('#dueList');
+  const block = $('#dueBlock');
+  const today = todayISO();
+  const rows = data().bills
+    .filter(b => b.active)
+    .map(b => ({ b, due: nextDue(b, today) }))
+    .filter(x => x.due)
+    .sort((a, z) => a.due.localeCompare(z.due))
+    .slice(0, 3);
+
+  block.hidden = !rows.length;
+  if (!rows.length) { el.innerHTML = ''; return; }
+
+  el.innerHTML = rows.map(({ b, due }) => {
+    const diff = daysBetween(today, due);
+    const late = diff < 0;
+    const soon = diff >= 0 && diff <= 5;
+    const c = category(b.categoryId);
+    return `<button class="row link due-row" type="button" data-bill="${esc(b.id)}">
+      <span class="row-ic" style="color:${c.color}">${categoryIcon(c, 17)}</span>
+      <span class="row-tx"><b>${esc(b.name)}</b><small class="${late ? 'late' : soon ? 'due' : ''}">${late ? `Terlambat ${-diff} hari` : diff === 0 ? 'Hari ini' : fmtDate(due)}${b.auto ? ' · otomatis' : ''}</small></span>
+      <b class="due-amt">${b.type === 'income' ? '+' : '−'}${rpShort(b.amount)}</b>
+    </button>`;
+  }).join('');
 }
 
 function renderBars(month) {
@@ -159,57 +206,80 @@ function renderRecent(list) {
 
 export function txRow(t) {
   const c = category(t.categoryId);
-  const sign = t.type === 'income' ? '+' : '−';
+  const isTransfer = t.type === 'transfer';
+  const sign = t.type === 'income' ? '+' : isTransfer ? '' : '−';
+  const title = isTransfer
+    ? `${account(t.accountId).name} → ${account(t.toAccountId).name}`
+    : (t.note || c.name);
+  const sub = isTransfer ? 'Transfer antar dompet' : c.name;
   return `<li class="txentry"><button type="button" class="txitem" data-tx="${esc(t.id)}">
-    <div class="txic">${categoryIcon(c, 17)}</div>
+    <div class="txic ${isTransfer ? 'transfer' : ''}">${isTransfer ? icon('transfer', 17) : categoryIcon(c, 17)}</div>
     <div class="txbody">
-      <b>${esc(t.note || c.name)}</b>
-      <small>${esc(c.name)} · ${esc(fmtDateHuman(t.date))}</small>
+      <b>${esc(title)}</b>
+      <small>${esc(sub)} · ${esc(fmtDateHuman(t.date))}</small>
     </div>
-    <div class="txamt ${t.type}">${sign}${rp(t.amount).replace('Rp ', '')}</div>
+    <div class="txamt ${isTransfer ? 'transfer' : t.type}">${sign}${rp(t.amount).replace('Rp ', '')}</div>
   </button></li>`;
 }
 
-/* ═══════════ transactions ═══════════ */
+/* ═══════════ mutasi (statement) ═══════════ */
 
-export function renderTx(month, { filter = 'all', query = '' } = {}) {
-  let list = txOfMonth(month);
-  if (filter !== 'all') list = list.filter(t => t.type === filter);
+export function renderTx(month, { filter = 'all', query = '', accountId } = {}) {
+  const list = accounts();
+  const active = list.find(a => a.id === accountId) || list[0];
+  const chips = $('#stmtAccounts');
+  chips.innerHTML = list.map(a =>
+    `<button class="acct-chip ${a.id === active.id ? 'is-active' : ''}" type="button" role="tab"
+      aria-selected="${a.id === active.id}" data-stmt-account="${esc(a.id)}">
+      <span class="dot" style="background:${a.color}"></span>${esc(a.name)}<b>${rpShort(balanceOf(a.id))}</b>
+    </button>`).join('');
+
+  const st = statement(active.id, month);
+  $('#stmtClosing').textContent = rp(st.closing);
+  $('#stmtClosing').classList.toggle('neg', st.closing < 0);
+  $('#stmtOpening').textContent = rp(st.opening);
+  $('#stmtIn').textContent = rp(st.income);
+  $('#stmtOut').textContent = rp(st.expense);
+
+  let rows = st.rows;
+  if (filter !== 'all') rows = rows.filter(r => r.tx.type === filter);
   if (query) {
     const q = query.toLowerCase();
-    list = list.filter(t =>
-      (t.note || '').toLowerCase().includes(q) ||
-      category(t.categoryId).name.toLowerCase().includes(q)
-    );
+    rows = rows.filter(r => {
+      const t = r.tx;
+      return (t.note || '').toLowerCase().includes(q) ||
+        category(t.categoryId).name.toLowerCase().includes(q) ||
+        (t.type === 'transfer' && (account(t.accountId).name + ' ' + account(t.toAccountId).name).toLowerCase().includes(q));
+    });
   }
 
-  const t = totals(list);
-  $('#txSummary').innerHTML = `
-    <div><small>Masuk</small><b class="pos">${rp(t.income)}</b></div>
-    <div><small>Keluar</small><b class="neg">${rp(t.expense)}</b></div>
-    <div><small>Selisih</small><b>${rp(t.net)}</b></div>`;
-
   const el = $('#txList');
-  if (!list.length) {
-    el.innerHTML = `<div class="empty">${icon('search', 26)}Tidak ada transaksi yang cocok.<br>Coba ubah filter atau kata kunci.</div>`;
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty">${icon('search', 26)}Belum ada mutasi yang cocok.<br>Ubah filter, kata kunci, atau bulan.</div>`;
     return;
   }
 
-  const groups = new Map();
-  for (const tx of list) {
-    if (!groups.has(tx.date)) groups.set(tx.date, []);
-    groups.get(tx.date).push(tx);
-  }
+  const head = `<div class="stmt-row stmt-row--head" aria-hidden="true">
+    <span>Tanggal</span><span>Keterangan</span><span>Jumlah</span><span>Saldo</span>
+  </div>`;
 
-  let html = '';
-  for (const [date, items] of groups) {
-    const sub = totals(items);
-    html += `<div class="txgroup-h">
-      <span>${esc(fmtDateHuman(date))}</span>
-      <b>${sub.net >= 0 ? '+' : '−'}${rp(Math.abs(sub.net)).replace('Rp ', '')}</b>
-    </div><ul>${items.map(x => txRow(x)).join('')}</ul>`;
-  }
-  el.innerHTML = html;
+  const foot = `<div class="stmt-foot"><span>Menampilkan ${rows.length} dari ${st.rows.length} transaksi</span><span>Saldo berjalan</span></div>`;
+
+  el.innerHTML = head + rows.slice().reverse().map(({ tx: t, delta, balance }) => {
+    const c = category(t.categoryId);
+    const isTransfer = t.type === 'transfer';
+    const inFlow = t.type === 'income' || (isTransfer && t.toAccountId === active.id);
+    const title = isTransfer
+      ? `${account(t.accountId).name} → ${account(t.toAccountId).name}`
+      : (t.note || c.name);
+    const meta = isTransfer ? 'Transfer' : c.name;
+    return `<button class="stmt-row" type="button" data-tx="${esc(t.id)}">
+      <span class="c-date">${esc(fmtDate(t.date).replace(/ \d{4}$/, ''))}</span>
+      <span class="c-desc"><b>${esc(title)}</b><small>${esc(meta)}</small></span>
+      <span class="c-amt ${inFlow ? 'pos' : 'neg'}">${inFlow ? '+' : '−'}${rp(Math.abs(delta)).replace('Rp ', '')}</span>
+      <span class="c-bal">${rp(balance).replace('Rp ', '')}</span>
+    </button>`;
+  }).join('') + foot;
 }
 
 /* ═══════════ budget ═══════════ */
@@ -271,9 +341,8 @@ export function renderBudget(month) {
 /* ═══════════ bills ═══════════ */
 
 export function renderBills() {
-  const d = data();
   const el = $('#billList');
-  const bills = d.bills.filter(b => b.active);
+  const bills = data().bills.filter(b => b.active);
 
   if (!bills.length) {
     el.innerHTML = `<div class="empty">${icon('calendar', 26)}Belum ada tagihan berulang.<br>Tambahkan listrik, internet, atau langganan.</div>`;
@@ -302,18 +371,71 @@ export function renderBills() {
       <div class="billic">${categoryIcon(c, 17)}</div>
       <div class="billbody">
         <button class="bill-edit" data-bill="${esc(b.id)}" aria-label="Edit ${esc(b.name)}">${esc(b.name)}</button>
-        <small class="${dueCls}">${esc(dueTxt)} · ${freq}</small>
+        <small class="${dueCls}">${esc(dueTxt)} · ${freq}${b.auto ? ' · otomatis' : ''}</small>
       </div>
-      <div class="billamt">${rpShort(b.amount)}</div>
-      <button class="paybtn ${paid ? 'done' : ''}" data-pay="${esc(b.id)}" ${paid ? 'disabled' : ''}>${paid ? 'Lunas' : 'Bayar'}</button>
+      <div class="billamt ${b.type === 'income' ? 'pos' : ''}">${b.type === 'income' ? '+' : '−'}${rpShort(b.amount)}</div>
+      ${b.auto
+        ? `<span class="paybtn done">Otomatis</span>`
+        : `<button class="paybtn ${paid ? 'done' : ''}" data-pay="${esc(b.id)}" ${paid ? 'disabled' : ''}>${paid ? 'Lunas' : 'Bayar'}</button>`}
     </div>`;
   }).join('');
 }
 
-/* ═══════════ more ═══════════ */
+/* ═══════════ debts ═══════════ */
+
+export function renderDebts() {
+  const open = debts();
+  const settled = debts(true).filter(d => d.settledAt);
+  const s = debtSummary();
+
+  $('#debtTotal').textContent = rp(s.debt);
+  $('#receivableTotal').textContent = rp(s.receivable);
+
+  const el = $('#debtList');
+  if (!open.length) {
+    el.innerHTML = `<div class="empty">${icon('users', 26)}Belum ada utang atau piutang.<br>Catat pinjaman supaya tidak lupa.</div>`;
+  } else {
+    el.innerHTML = open.map(d => {
+      const rem = remainingOf(d);
+      const p = d.amount ? Math.round((d.paid / d.amount) * 100) : 0;
+      const late = d.dueDate && daysBetween(todayISO(), d.dueDate) < 0;
+      return `<button class="debtitem" type="button" data-debt="${esc(d.id)}">
+        <div class="debt-top">
+          <span class="debt-kind ${d.kind}">${d.kind === 'debt' ? 'Utang' : 'Piutang'}</span>
+          <b>${esc(d.name)}</b>
+          <span class="debt-rem ${d.kind}">${rp(rem)}</span>
+        </div>
+        <div class="meter"><i class="${d.kind}" style="width:${Math.min(100, p)}%"></i></div>
+        <div class="debt-foot">
+          <span>${d.paid ? `Terbayar ${rpShort(d.paid)} dari ${rpShort(d.amount)}` : `Total ${rpShort(d.amount)}`}</span>
+          ${d.dueDate ? `<span class="${late ? 'late' : ''}">${late ? 'Lewat ' : ''}${fmtDate(d.dueDate)}</span>` : '<span>Tanpa tenggat</span>'}
+        </div>
+      </button>`;
+    }).join('');
+  }
+
+  const block = $('#settledBlock');
+  const sel = $('#settledList');
+  block.hidden = !settled.length;
+  sel.innerHTML = settled.map(d => `<div class="debt-settled">
+    <span class="debt-kind ${d.kind}">${d.kind === 'debt' ? 'Utang' : 'Piutang'}</span>
+    <b>${esc(d.name)}</b>
+    <span>${rp(d.amount)}</span>
+    <span class="ok">Lunas ${esc(fmtDate(d.settledAt))}</span>
+  </div>`).join('');
+}
+
+/* ═══════════ settings ═══════════ */
 
 export function renderMore() {
   const d = data();
+
+  $('#accountSettings').innerHTML = d.accounts.map(a => `
+    <button class="row link" type="button" data-account="${esc(a.id)}">
+      <span class="row-ic" style="color:${a.color}">${icon(ACCOUNT_KIND_ICON[a.kind] || 'wallet', 18)}</span>
+      <span class="row-tx"><b>${esc(a.name)}${a.archived ? ' · arsip' : ''}</b><small>${ACCOUNT_KIND_LABEL[a.kind]} · saldo ${rp(balanceOf(a.id))}</small></span>
+      <svg class="row-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+    </button>`).join('');
 
   $('#catList').innerHTML = d.categories.map(c => `
     <button class="catpill" data-cat="${esc(c.id)}">

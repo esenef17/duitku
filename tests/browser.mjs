@@ -27,7 +27,13 @@ async function run(name, fn) {
   try { await fn(); results.push({ name, status: 'pass' }); console.log(`PASS ${name}`); }
   catch (e) { results.push({ name, status: 'fail', error: e.message }); console.error(`FAIL ${name}: ${e.message}`); }
 }
-async function clickTab(p, view) { await p.locator(`.tab[data-goto="${view}"]`).click(); }
+async function clickTab(p, view) {
+  const tab = p.locator(`.tab[data-goto="${view}"]`);
+  if (await tab.count()) { await tab.click(); return; }
+  // Views without a bottom tab (bills) are reached from the settings list.
+  await p.locator('.tab[data-goto="more"]').click();
+  await p.locator(`[data-goto="${view}"]:visible`).first().click();
+}
 async function addTx(p, { type = 'expense', amount = '25000', note = 'Makan siang', date = '2026-11-28' } = {}) {
   await p.locator('#fabAdd').click();
   await p.locator(`#txType [data-type="${type}"]`).click();
@@ -38,12 +44,77 @@ async function addTx(p, { type = 'expense', amount = '25000', note = 'Makan sian
   await p.locator('.modal-bg').waitFor({ state: 'detached' });
 }
 
+await run('largest-expense-shows-value-and-category', async () => {
+  const p = await fresh();
+  await addTx(p, { type: 'expense', amount: '185000', note: 'Belanja bulanan' });
+  assert.equal(await p.locator('#mTop').innerText(), '185 rb');
+  assert.equal(await p.locator('#mTopCat').innerText(), 'Makan & Minum');
+});
+
+await run('account-create-and-transfer', async () => {
+  const p = await fresh();
+  await clickTab(p, 'more');
+  await p.locator('#addAccountBtn2').click();
+  await p.locator('#acctName').fill('BCA');
+  await p.locator('#acctKind').selectOption('bank');
+  await p.locator('#acctOpening').fill('1000000');
+  await p.locator('#acctSave').click();
+  await p.locator('.modal-bg').waitFor({ state: 'detached' });
+  await clickTab(p, 'home');
+  const ids = await p.evaluate(() => JSON.parse(localStorage.getItem('duitku.v1')).accounts.map(a => ({ id: a.id, name: a.name })));
+  const bcaId = ids.find(a => a.name === 'BCA').id;
+  const homeId = ids.find(a => a.name === 'Utama').id;
+  await p.locator('#transferBtn').click();
+  await p.locator('#trFrom').selectOption(bcaId);
+  await p.locator('#trTo').selectOption(homeId);
+  await p.locator('#trAmount').fill('200000');
+  await p.locator('#trSave').click();
+  await p.locator('.modal-bg').waitFor({ state: 'detached' });
+  assert.equal(await p.locator('#accountList [data-account]').count(), 2);
+  assert.equal(await p.locator(`#accountList [data-account="${homeId}"] .acct-bal`).innerText(), 'Rp 200.000');
+  assert.equal(await p.locator(`#accountList [data-account="${bcaId}"] .acct-bal`).innerText(), 'Rp 800.000');
+  assert.equal(await p.locator('#heroBalance').innerText(), 'Rp 1.000.000');
+  const db = await p.evaluate(() => JSON.parse(localStorage.getItem('duitku.v1')));
+  assert.equal(db.transactions[0].type, 'transfer');
+  assert.deepEqual(p.errors, []);
+});
+
+await run('debt-payment-records-cash-movement', async () => {
+  const p = await fresh();
+  await clickTab(p, 'debts');
+  await p.locator('#addDebtBtn').click();
+  await p.locator('#debtKind [data-kind="receivable"]').click();
+  await p.locator('#debtName').fill('Rian');
+  await p.locator('#debtAmount').fill('800000');
+  await p.locator('#debtSave').click();
+  await p.locator('.modal-bg').waitFor({ state: 'detached' });
+  await p.locator('#debtList [data-debt]').click();
+  await p.locator('#debtPay').click();
+  await p.locator('#payAmount').fill('300000');
+  await p.locator('#paySave').click();
+  await p.locator('.modal-bg').waitFor({ state: 'detached' });
+  assert.equal(await p.locator('#receivableTotal').innerText(), 'Rp 500.000');
+  assert.equal(await p.locator('#heroBalance').innerText(), 'Rp 300.000');
+  const db = await p.evaluate(() => JSON.parse(localStorage.getItem('duitku.v1')));
+  assert.equal(db.transactions.length, 1);
+  assert.equal(db.transactions[0].type, 'income');
+  assert.equal(db.transactions[0].amount, 300000);
+  assert.deepEqual(p.errors, []);
+});
+
+await run('mobile-action-clearance', async () => {
+  const p = await fresh({ width: 390, height: 844 });
+  assert.equal(await p.locator('.head-r #fabAdd').count(), 1, 'Mobile record action belongs in the app header, not over ledger rows');
+  assert.notEqual(await p.locator('#fabAdd').evaluate(el => getComputedStyle(el).position), 'fixed', 'The mobile record action must not float over balances');
+  assert.equal(await p.locator('#fabAdd').getAttribute('aria-label'), 'Catat transaksi');
+});
+
 await run('design', async () => {
   const p = await fresh({ width: 1440, height: 1000 });
   assert.ok(await p.locator('.shell').evaluate(el => el.getBoundingClientRect().width > 1000), 'Desktop must use a real workspace, not a stretched mobile screen');
   for (const width of [320, 390, 768, 1440]) {
     await p.setViewportSize({ width, height: 900 });
-    for (const view of ['home', 'tx', 'budget', 'bills', 'more']) {
+    for (const view of ['home', 'tx', 'budget', 'debts', 'bills', 'more']) {
       await clickTab(p, view);
       assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${view}: horizontal overflow at ${width}`);
     }
@@ -105,7 +176,7 @@ await run('transactions', async () => {
 
 await run('accessibility', async () => {
   const p = await fresh();
-  for (const view of ['home', 'tx', 'budget', 'bills', 'more']) {
+  for (const view of ['home', 'tx', 'budget', 'debts', 'bills', 'more']) {
     await clickTab(p, view);
     const scan = await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     assert.deepEqual(scan.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], view);
@@ -143,7 +214,7 @@ await run('budget-validation', async () => {
 
 await run('navigation-titles', async () => {
   const p = await fresh();
-  for (const [view, title] of Object.entries({ home: 'Ringkasan', tx: 'Transaksi', budget: 'Anggaran', bills: 'Tagihan', more: 'Pengaturan' })) {
+  for (const [view, title] of Object.entries({ home: 'Ringkasan', tx: 'Mutasi', budget: 'Anggaran', debts: 'Utang & piutang', bills: 'Tagihan', more: 'Pengaturan' })) {
     await clickTab(p, view);
     assert.equal(await p.locator('#pageTitle').innerText(), title);
   }
@@ -238,7 +309,7 @@ await run('categories-theme', async () => {
   await p.locator('#themeBtn').click();
   await p.reload();
   assert.equal(await p.locator('html').getAttribute('data-theme'), 'dark');
-  for (const view of ['home', 'tx', 'budget', 'bills', 'more']) {
+  for (const view of ['home', 'tx', 'budget', 'debts', 'bills', 'more']) {
     await clickTab(p, view);
     const darkScan = await new AxeBuilder({ page: p }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
     assert.deepEqual(darkScan.violations.map(v => ({ id: v.id, nodes: v.nodes.map(n => n.target) })), [], `dark ${view}`);

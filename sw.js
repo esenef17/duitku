@@ -1,4 +1,4 @@
-const CACHE = 'duitku-static-v4';
+const CACHE = 'duitku-static-v5';
 const ASSETS = [
   './', './index.html', './styles.css', './manifest.webmanifest', './icons/icon.svg',
   './js/app.js', './js/ui.js', './js/store.js', './js/views.js', './js/sheets.js', './js/icons.js',

@@ -47,13 +47,23 @@ test('Apps Script round trip keeps category IDs, icons and next due dates', () =
   vm.runInContext(APPS_SCRIPT, ctx);
   ctx.writeAll({
     categories: [{ id: 'coffee', name: 'Kopi', icon: 'coffee', color: '#c2693f', type: 'expense' }],
-    transactions: [{ id: 't1', date: '2026-11-28', type: 'expense', amount: 20000, categoryId: 'coffee', categoryName: 'Kopi', note: 'Catatan', createdAt: '2026-11-28T00:00:00Z' }],
-    bills: [{ id: 'b1', name: 'Langganan', amount: 20000, categoryId: 'coffee', categoryName: 'Kopi', dueDay: 29, frequency: 'yearly', nextDueDate: '2027-12-29', active: true }], budgets: [],
+    accounts: [{ id: 'acc_bca', name: 'BCA', kind: 'bank', openingBalance: 1500000, color: '#4a7c8c' }],
+    transactions: [
+      { id: 't1', date: '2026-11-28', type: 'expense', amount: 20000, categoryId: 'coffee', categoryName: 'Kopi', note: 'Catatan', createdAt: '2026-11-28T00:00:00Z', accountId: 'acc_bca' },
+      { id: 't2', date: '2026-11-29', type: 'transfer', amount: 300000, accountId: 'acc_bca', toAccountId: 'acc_gopay', note: 'Isi saldo' },
+    ],
+    bills: [{ id: 'b1', name: 'Langganan', amount: 20000, categoryId: 'coffee', categoryName: 'Kopi', dueDay: 29, frequency: 'yearly', nextDueDate: '2027-12-29', active: true, accountId: 'acc_bca', type: 'expense', auto: false }],
+    debts: [{ id: 'd1', kind: 'debt', name: 'Budi', amount: 500000, paid: 200000, dueDate: '2026-12-10', note: 'Pinjam', createdAt: '2026-11-01T00:00:00Z' }],
+    budgets: [],
   });
   const result = ctx.readAll();
   assert.equal(result.categories[0].icon, 'coffee');
   assert.equal(result.transactions[0].categoryId, 'coffee');
+  assert.equal(result.transactions[0].accountId, 'acc_bca');
+  assert.equal(result.transactions[1].toAccountId, 'acc_gopay');
+  assert.equal(Number(result.accounts[0].openingBalance), 1500000);
   assert.equal(result.bills[0].nextDueDate, '2027-12-29');
+  assert.equal(result.debts[0].name, 'Budi');
 });
 
 test('setup code and downloadable Apps Script stay identical', async () => {

@@ -1,7 +1,7 @@
-// Duitku v2. Deploy from a bound spreadsheet as a Web app.
+// Duitku v3. Deploy from a bound spreadsheet as a Web app.
 // Keep the /exec URL private: anyone with it can read/write this backup.
 function doGet() {
-  return json({ ok: true, version: 2 });
+  return json({ ok: true, version: 3 });
 }
 
 function doPost(e) {
@@ -12,7 +12,7 @@ function doPost(e) {
       lock = LockService.getScriptLock();
       lock.waitLock(10000);
       writeAll(body.data);
-      return json({ ok: true, rows: body.data.transactions.length });
+      return json({ ok: true, rows: body.data.transactions.length, version: 3 });
     }
     if (body.action === 'pull') return json({ ok: true, data: readAll() });
     return json({ ok: false, error: 'unknown action' });
@@ -30,9 +30,11 @@ function json(obj) {
 
 function writeAll(d) {
   var tables = {
-    transactions: ['id','date','type','amount','category','note','createdAt','categoryId'],
+    transactions: ['id','date','type','amount','category','note','createdAt','categoryId','accountId','toAccountId'],
+    accounts: ['id','name','kind','openingBalance','color','archived'],
     budgets: ['id','month','category','amount','categoryId'],
-    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId'],
+    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId','accountId','type','auto'],
+    debts: ['id','kind','name','amount','paid','dueDate','note','createdAt','settledAt'],
     categories: ['id','name','icon','color','type']
   };
   Object.keys(tables).forEach(function(name) {
@@ -75,8 +77,10 @@ function readAll() {
   }
   return {
     transactions: rows('transactions'),
+    accounts: rows('accounts'),
     budgets: rows('budgets'),
     bills: rows('bills'),
+    debts: rows('debts'),
     categories: rows('categories'),
     pulledAt: new Date().toISOString()
   };

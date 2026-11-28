@@ -57,6 +57,16 @@ const P = {
   undo: '<path d="M4 9h9a5.5 5.5 0 0 1 0 11H8"/><path d="m7.5 5.5-3.5 3.5 3.5 3.5"/>',
   eye: '<path d="M2.5 12S6 6 12 6s9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6z"/><circle cx="12" cy="12" r="2.6"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M15 6.5V5a1.5 1.5 0 0 0-1.5-1.5H5A1.5 1.5 0 0 0 3.5 5v8.5A1.5 1.5 0 0 0 5 15h1.5"/>',
+  landmark: '<path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5.5 20.5h13"/><path d="M7 12v6M12 12v6M17 12v6"/><path d="M3.5 20.5h17"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+  card: '<rect x="2.5" y="5.5" width="19" height="13" rx="2.5"/><path d="M2.5 10h19"/><path d="M6 14.5h3"/>',
+  transfer: '<path d="M4 8.5h13"/><path d="m13.5 5 3.5 3.5-3.5 3.5"/><path d="M20 15.5H7"/><path d="m10.5 12-3.5 3.5 3.5 3.5"/>',
+  users: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M16 5.4a3.2 3.2 0 0 1 0 6.2"/><path d="M17.5 15.4c2 .6 3.4 2.3 3.4 4.6"/>',
+  repeat: '<path d="M4 9.5a4.5 4.5 0 0 1 4.5-4.5H19"/><path d="m16 2.5 3 3-3 3"/><path d="M20 14.5a4.5 4.5 0 0 1-4.5 4.5H5"/><path d="m8 21.5-3-3 3-3"/>',
+  coins: '<ellipse cx="9" cy="7" rx="5.5" ry="2.6"/><path d="M3.5 7v4c0 1.4 2.5 2.6 5.5 2.6s5.5-1.2 5.5-2.6V7"/><path d="M3.5 11v4c0 1.4 2.5 2.6 5.5 2.6 1 0 2-.15 2.8-.4"/><path d="M14.5 12.5c3 0 5.5 1.1 5.5 2.5s-2.5 2.5-5.5 2.5-5.5-1.1-5.5-2.5"/><path d="M20 15v3.5c0 1.4-2.5 2.5-5.5 2.5"/>',
+  arrowUp: '<path d="M12 19V5"/><path d="m6.5 10.5 5.5-5.5 5.5 5.5"/>',
+  arrowDown: '<path d="M12 5v14"/><path d="m6.5 13.5 5.5 5.5 5.5-5.5"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-1.8-.3 1.6 1.6 0 0 0-1 1.5v.2a2 2 0 1 1-4 0v-.1a1.6 1.6 0 0 0-1-1.5 1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.6 1.6 0 0 0 .3-1.8 1.6 1.6 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.6 1.6 0 0 0 1.5-1 1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.6 1.6 0 0 0 1.8.3H9a1.6 1.6 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.6 1.6 0 0 0 1 1.5 1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.6 1.6 0 0 0-.3 1.8V9a1.6 1.6 0 0 0 1.5 1h.2a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/>',
 };
 
 export function icon(name, size = 20, cls = '') {
@@ -101,6 +111,6 @@ export function guessIcon(name) {
   return 'box';
 }
 
-export const ICON_KEYS = ['utensils','car','bag','receipt','home','heart','film','video','box','briefcase','handshake','tag','coffee','book','plane','gift','dumbbell','wifi','bolt','shield','wallet','chart','clock'];
+export const ICON_KEYS = ['utensils','car','bag','receipt','home','heart','film','video','box','briefcase','handshake','tag','coffee','book','plane','gift','dumbbell','wifi','bolt','shield','wallet','card','landmark','phone','users','coins','chart','clock'];
 
 export const has = name => !!P[name];

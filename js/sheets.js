@@ -12,10 +12,10 @@ import { guessIcon, has } from './icons.js';
 
 /* The exact script the user pastes into script.google.com.
    Kept in one place so the setup sheet and the docs never drift. */
-export const APPS_SCRIPT = `// Duitku v2. Deploy from a bound spreadsheet as a Web app.
+export const APPS_SCRIPT = `// Duitku v3. Deploy from a bound spreadsheet as a Web app.
 // Keep the /exec URL private: anyone with it can read/write this backup.
 function doGet() {
-  return json({ ok: true, version: 2 });
+  return json({ ok: true, version: 3 });
 }
 
 function doPost(e) {
@@ -26,7 +26,7 @@ function doPost(e) {
       lock = LockService.getScriptLock();
       lock.waitLock(10000);
       writeAll(body.data);
-      return json({ ok: true, rows: body.data.transactions.length });
+      return json({ ok: true, rows: body.data.transactions.length, version: 3 });
     }
     if (body.action === 'pull') return json({ ok: true, data: readAll() });
     return json({ ok: false, error: 'unknown action' });
@@ -44,9 +44,11 @@ function json(obj) {
 
 function writeAll(d) {
   var tables = {
-    transactions: ['id','date','type','amount','category','note','createdAt','categoryId'],
+    transactions: ['id','date','type','amount','category','note','createdAt','categoryId','accountId','toAccountId'],
+    accounts: ['id','name','kind','openingBalance','color','archived'],
     budgets: ['id','month','category','amount','categoryId'],
-    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId'],
+    bills: ['id','name','amount','category','dueDay','frequency','lastPaid','active','nextDueDate','categoryId','accountId','type','auto'],
+    debts: ['id','kind','name','amount','paid','dueDate','note','createdAt','settledAt'],
     categories: ['id','name','icon','color','type']
   };
   Object.keys(tables).forEach(function(name) {
@@ -89,8 +91,10 @@ function readAll() {
   }
   return {
     transactions: rows('transactions'),
+    accounts: rows('accounts'),
     budgets: rows('budgets'),
     bills: rows('bills'),
+    debts: rows('debts'),
     categories: rows('categories'),
     pulledAt: new Date().toISOString()
   };
@@ -140,8 +144,10 @@ function denormalize() {
   const catName = id => (d.categories.find(c => c.id === id) || {}).name || id;
   return {
     transactions: d.transactions.map(t => ({ ...t, categoryName: catName(t.categoryId) })),
+    accounts: d.accounts,
     budgets: d.budgets.map(b => ({ ...b, categoryName: catName(b.categoryId) })),
     bills: d.bills.map(b => ({ ...b, categoryName: catName(b.categoryId) })),
+    debts: d.debts,
     categories: d.categories,
     pushedAt: new Date().toISOString(),
   };
@@ -180,17 +186,36 @@ export async function pullAll() {
     return catById.get(v) || catByName.get(v) || fallback;
   };
 
+  const localAccounts = d.accounts || [];
+  const remoteAccounts = (remote.accounts || []).filter(r => r && r.id).map(r => ({
+    id: String(r.id),
+    name: String(r.name || 'Dompet'),
+    kind: ['cash', 'bank', 'ewallet', 'credit', 'other'].includes(String(r.kind)) ? String(r.kind) : 'other',
+    openingBalance: Math.round(Number(r.openingBalance) || 0),
+    color: /^#[0-9a-f]{6}$/i.test(r.color || '') ? r.color : '#4a7c8c',
+    archived: r.archived === true || String(r.archived) === 'true',
+  }));
+  const knownAccount = new Map([...localAccounts, ...remoteAccounts].map(a => [a.id, a.id]));
+  const fallbackAccount = remoteAccounts[0]?.id || localAccounts[0]?.id || '';
+  const mapAccount = v => (v && knownAccount.get(String(v))) || fallbackAccount;
+
   const next = {
     ...d,
-    transactions: (remote.transactions || []).map(r => ({
-      id: String(r.id),
-      type: String(r.type) === 'income' ? 'income' : 'expense',
-      amount: Math.abs(Math.round(Number(r.amount) || 0)),
-      categoryId: mapCat(r.categoryId || r.category),
-      note: String(r.note || ''),
-      date: String(r.date).slice(0, 10),
-      createdAt: r.createdAt ? String(r.createdAt) : new Date().toISOString(),
-    })),
+    accounts: remoteAccounts.length ? remoteAccounts : localAccounts,
+    transactions: (remote.transactions || []).map(r => {
+      const type = ['income', 'expense', 'transfer'].includes(String(r.type)) ? String(r.type) : 'expense';
+      return {
+        id: String(r.id),
+        type,
+        amount: Math.abs(Math.round(Number(r.amount) || 0)),
+        categoryId: type === 'transfer' ? null : mapCat(r.categoryId || r.category),
+        note: String(r.note || ''),
+        date: String(r.date).slice(0, 10),
+        accountId: mapAccount(r.accountId),
+        ...(type === 'transfer' ? { toAccountId: mapAccount(r.toAccountId) } : {}),
+        createdAt: r.createdAt ? String(r.createdAt) : new Date().toISOString(),
+      };
+    }),
     budgets: (remote.budgets || []).map(r => ({
       id: String(r.id),
       month: String(r.month).slice(0, 7),
@@ -202,11 +227,25 @@ export async function pullAll() {
       name: String(r.name || ''),
       amount: Math.abs(Math.round(Number(r.amount) || 0)),
       categoryId: mapCat(r.categoryId || r.category),
+      accountId: mapAccount(r.accountId),
       dueDay: Number(r.dueDay) || 1,
       nextDueDate: r.nextDueDate ? String(r.nextDueDate).slice(0, 10) : '',
       frequency: ['monthly', 'weekly', 'yearly'].includes(String(r.frequency)) ? String(r.frequency) : 'monthly',
+      type: String(r.type) === 'income' ? 'income' : 'expense',
+      auto: r.auto === true || String(r.auto) === 'true',
       lastPaid: r.lastPaid ? String(r.lastPaid).slice(0, 10) : null,
       active: r.active !== false && String(r.active) !== 'false',
+    })),
+    debts: (remote.debts || []).filter(r => r && r.id).map(r => ({
+      id: String(r.id),
+      kind: String(r.kind) === 'receivable' ? 'receivable' : 'debt',
+      name: String(r.name || ''),
+      amount: Math.abs(Math.round(Number(r.amount) || 0)),
+      paid: Math.abs(Math.round(Number(r.paid) || 0)),
+      dueDate: r.dueDate ? String(r.dueDate).slice(0, 10) : '',
+      note: String(r.note || ''),
+      createdAt: r.createdAt ? String(r.createdAt) : new Date().toISOString(),
+      settledAt: r.settledAt ? String(r.settledAt).slice(0, 10) : null,
     })),
   };
 
@@ -252,14 +291,17 @@ export async function syncNow({ silent = false } = {}) {
 export function exportCsv() {
   const d = data();
   const catName = id => (d.categories.find(c => c.id === id) || {}).name || id;
-  const head = ['Tanggal', 'Jenis', 'Kategori', 'Catatan', 'Jumlah', 'ID'];
+  const acctName = id => (d.accounts.find(a => a.id === id) || {}).name || id || '';
+  const head = ['Tanggal', 'Jenis', 'Dompet', 'Tujuan', 'Kategori', 'Catatan', 'Jumlah', 'ID'];
   const rows = d.transactions
     .slice()
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))
     .map(t => [
       t.date,
-      t.type === 'income' ? 'Masuk' : 'Keluar',
-      catName(t.categoryId),
+      t.type === 'income' ? 'Masuk' : t.type === 'transfer' ? 'Transfer' : 'Keluar',
+      acctName(t.accountId),
+      t.type === 'transfer' ? acctName(t.toAccountId) : '',
+      t.type === 'transfer' ? 'Transfer' : catName(t.categoryId),
       t.note,
       t.amount,
       t.id,

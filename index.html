@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Duitku — Catatan Keuangan</title>
-<meta name="description" content="Catatan keuangan pribadi: pemasukan, pengeluaran, anggaran, dan tagihan berulang.">
+<meta name="description" content="Catatan keuangan pribadi: dompet, mutasi, anggaran, tagihan, dan utang.">
 <meta name="theme-color" content="#fbfbf9">
 <script>try{document.documentElement.dataset.theme=localStorage.getItem("duitku.theme")||(matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light")}catch{}</script>
 <link rel="manifest" href="manifest.webmanifest">
@@ -31,10 +31,14 @@
       <button class="ghost-btn" id="syncTopBtn" aria-label="Cadangkan ke Sheets" title="Cadangkan ke Sheets">
         <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4.5v4.4h-4.4"/></svg>
       </button>
+      <button class="fab" id="fabAdd" aria-label="Catat transaksi" title="Catat transaksi">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>
+        <span>Catat</span>
+      </button>
     </div>
   </header>
 
-  <div class="page-intro"><h1 id="pageTitle">Ringkasan</h1><p id="pageDescription">Pemasukan, pengeluaran, dan selisih bulanan.</p></div>
+  <div class="page-intro"><h1 id="pageTitle">Ringkasan</h1><p id="pageDescription">Saldo dompet, arus kas, dan tagihan terdekat.</p></div>
 
   <div class="monthbar">
     <button class="mb-arrow" id="prevMonth" aria-label="Bulan sebelumnya">
@@ -55,17 +59,17 @@
     <section class="view is-active" data-view="home">
 
       <div class="statement">
-        <div class="st-label">Selisih bulan ini</div>
+        <div class="st-label">Saldo semua dompet</div>
         <div class="st-value" id="heroBalance">Rp 0</div>
         <div class="st-note" id="heroDelta">&nbsp;</div>
 
         <div class="st-split">
           <div class="st-cell">
-            <span class="st-k"><i class="sw pos"></i>Masuk</span>
+            <span class="st-k"><i class="sw pos"></i>Masuk bulan ini</span>
             <b class="st-v" id="heroIn">Rp 0</b>
           </div>
           <div class="st-cell">
-            <span class="st-k"><i class="sw neg"></i>Keluar</span>
+            <span class="st-k"><i class="sw neg"></i>Keluar bulan ini</span>
             <b class="st-v" id="heroOut">Rp 0</b>
           </div>
         </div>
@@ -85,14 +89,34 @@
           <b id="mDaily">—</b>
         </div>
         <div class="metric">
-          <span>Terbesar</span>
+          <span>Pengeluaran terbesar</span>
           <b id="mTop">—</b>
+          <small id="mTopCat"></small>
         </div>
         <div class="metric">
           <span>Transaksi</span>
           <b id="mCount">—</b>
         </div>
       </div>
+
+      <section class="block flush" id="accountsBlock">
+        <div class="block-head">
+          <h2>Dompet</h2>
+          <div class="head-actions">
+            <button class="text-btn" id="transferBtn">Transfer</button>
+            <button class="text-btn" id="addAccountBtn">Tambah</button>
+          </div>
+        </div>
+        <div id="accountList" class="acctlist"></div>
+      </section>
+
+      <section class="block flush" id="dueBlock">
+        <div class="block-head">
+          <h2>Jatuh tempo</h2>
+          <button class="text-btn" data-goto="bills">Kelola</button>
+        </div>
+        <div id="dueList" class="rows"></div>
+      </section>
 
       <section class="block cash-chart">
         <div class="block-head">
@@ -122,9 +146,23 @@
       </section>
     </section>
 
-    <!-- ══════════ TRANSAKSI ══════════ -->
+    <!-- ══════════ MUTASI ══════════ -->
     <section class="view" data-view="tx">
-      <div class="toolbar">
+      <div class="tx-rail"><div class="acct-chips" id="stmtAccounts" role="tablist" aria-label="Pilih dompet"></div>
+
+      <div class="stmt-head">
+        <div class="stmt-bal">
+          <span>Saldo akhir</span>
+          <b id="stmtClosing">Rp 0</b>
+        </div>
+        <div class="stmt-pair">
+          <div><span>Masuk</span><b class="pos" id="stmtIn">Rp 0</b></div>
+          <div><span>Keluar</span><b class="neg" id="stmtOut">Rp 0</b></div>
+        </div>
+        <div class="stmt-open"><span>Saldo awal</span><b id="stmtOpening">Rp 0</b></div>
+      </div></div>
+
+      <div class="tx-pane"><div class="toolbar">
         <div class="search">
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <input id="txSearch" aria-label="Cari transaksi" type="search" placeholder="Cari catatan atau kategori" autocomplete="off" spellcheck="false">
@@ -133,10 +171,11 @@
           <button class="is-active" data-filter="all">Semua</button>
           <button data-filter="expense">Keluar</button>
           <button data-filter="income">Masuk</button>
+          <button data-filter="transfer">Transfer</button>
         </div>
       </div>
-      <div id="txSummary" class="tally"></div>
-      <div id="txList" class="txgroups"></div>
+
+      <div id="txList" class="stmt-table"></div></div>
     </section>
 
     <!-- ══════════ ANGGARAN ══════════ -->
@@ -167,26 +206,86 @@
       <p class="foot-note">Anggaran dihitung per bulan dan tidak terbawa ke bulan berikutnya.</p>
     </section>
 
+    <!-- ══════════ UTANG ══════════ -->
+    <section class="view" data-view="debts">
+      <div class="debt-summary">
+        <div class="debt-cell">
+          <span>Utang gua</span>
+          <b class="neg" id="debtTotal">Rp 0</b>
+        </div>
+        <div class="debt-cell">
+          <span>Piutang gua</span>
+          <b class="pos" id="receivableTotal">Rp 0</b>
+        </div>
+      </div>
+
+      <section class="block flush">
+        <div class="block-head">
+          <h2>Belum selesai</h2>
+          <button class="text-btn" id="addDebtBtn">Tambah</button>
+        </div>
+        <div id="debtList" class="debtlist"></div>
+      </section>
+
+      <section class="block flush" id="settledBlock">
+        <div class="block-head"><h2>Selesai</h2></div>
+        <div id="settledList" class="debtlist"></div>
+      </section>
+      <p class="foot-note">Membayar atau menerima utang langsung mencatat mutasi di dompet yang dipilih.</p>
+    </section>
+
     <!-- ══════════ TAGIHAN ══════════ -->
     <section class="view" data-view="bills">
       <section class="block flush">
         <div class="block-head">
-          <h2>Tagihan berulang</h2>
+          <h2>Tagihan &amp; pemasukan rutin</h2>
           <button class="text-btn" id="addBillBtn">Tambah</button>
         </div>
         <div id="billList" class="rows"></div>
       </section>
-      <p class="foot-note">Menandai lunas membuat transaksi pengeluaran dan memajukan jatuh tempo berikutnya.</p>
+      <p class="foot-note">Entri otomatis dicatat sendiri saat jatuh tempo. Entri manual perlu ditandai lunas, lalu membuat mutasi di dompet terkait.</p>
     </section>
 
-    <!-- ══════════ LAINNYA ══════════ -->
+    <!-- ══════════ PENGATURAN ══════════ -->
     <section class="view" data-view="more">
+      <section class="block flush">
+        <div class="block-head">
+          <h2>Dompet</h2>
+          <button class="text-btn" id="addAccountBtn2">Tambah</button>
+        </div>
+        <div id="accountSettings" class="rows"></div>
+      </section>
+
+      <section class="block flush">
+        <div class="block-head">
+          <h2>Kategori</h2>
+          <button class="text-btn" id="addCatBtn">Tambah</button>
+        </div>
+        <div id="catList" class="catlist"></div>
+      </section>
+
+      <section class="block flush">
+        <div class="block-head"><h2>Tagihan & pemasukan berulang</h2></div>
+        <div class="rows">
+          <button class="row link" data-goto="bills">
+            <span class="row-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-3-2-3 2-3-2-3 2v-16a1 1 0 0 1 1-1Z"/><path d="M9.5 8.5h5M9.5 12.5h5"/></svg></span>
+            <span class="row-tx"><b>Kelola tagihan</b><small>Jadwal pengeluaran dan pemasukan yang berulang</small></span>
+            <svg class="row-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+        </div>
+      </section>
+
       <section class="block flush">
         <div class="block-head"><h2>Data</h2></div>
         <div class="rows">
           <button class="row link" id="exportCsvBtn">
             <span class="row-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3.5v12"/><path d="m8 11.5 4 4 4-4"/><path d="M4.5 20.5h15"/></svg></span>
             <span class="row-tx"><b>Ekspor CSV</b><small>Semua transaksi untuk Excel atau Sheets</small></span>
+            <svg class="row-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
+          </button>
+          <button class="row link" id="importCsvBtn">
+            <span class="row-ic"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20.5v-12"/><path d="m8 12.5 4-4 4 4"/><path d="M4.5 3.5h15"/></svg></span>
+            <span class="row-tx"><b>Impor mutasi CSV</b><small>Bank, e-wallet, atau ekspor Duitku</small></span>
             <svg class="row-chev" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="m9 6 6 6-6 6"/></svg>
           </button>
           <button class="row link" id="backupBtn">
@@ -208,14 +307,6 @@
       </section>
 
       <section class="block flush">
-        <div class="block-head">
-          <h2>Kategori</h2>
-          <button class="text-btn" id="addCatBtn">Tambah</button>
-        </div>
-        <div id="catList" class="catlist"></div>
-      </section>
-
-      <section class="block flush">
         <div class="block-head"><h2>Google Sheets</h2></div>
         <div class="conn" id="connStatus"></div>
         <button class="btn outline full" id="openConnBtn">Atur koneksi</button>
@@ -228,7 +319,7 @@
       <section class="block flush">
         <div class="block-head"><h2>Tentang</h2></div>
         <div class="about">
-          <div class="about-row"><span>Versi</span><b id="appVersion">2.0.0</b></div>
+          <div class="about-row"><span>Versi</span><b id="appVersion">3.0.0</b></div>
           <div class="about-row"><span>Penyimpanan</span><b id="storageInfo">—</b></div>
           <p class="foot-note" style="padding:14px 0 0">Data tersimpan di perangkat ini. Sambungkan Google Sheets untuk mencadangkan ke akun sendiri.</p>
         </div>
@@ -237,11 +328,6 @@
 
   </main>
 
-  <button class="fab" id="fabAdd" aria-label="Catat transaksi">
-    <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5.5v13M5.5 12h13"/></svg>
-    <span>Catat</span>
-  </button>
-
   <nav class="tabs" aria-label="Navigasi">
     <button class="tab is-active" data-goto="home" aria-current="page">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 10.6 12 3.5l8.5 7.1V20a1 1 0 0 1-1 1h-5v-6.5h-5V21h-5a1 1 0 0 1-1-1z"/></svg>
@@ -249,19 +335,19 @@
     </button>
     <button class="tab" data-goto="tx">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
-      <span>Transaksi</span>
+      <span>Mutasi</span>
     </button>
     <button class="tab" data-goto="budget">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
       <span>Anggaran</span>
     </button>
-    <button class="tab" data-goto="bills">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17l-3-1.8-3 1.8-3-1.8-3 1.8z"/><path d="M9.5 8.5h5M9.5 12.5h5"/></svg>
-      <span>Tagihan</span>
+    <button class="tab" data-goto="debts">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3.5 20c0-3 2.5-5 5.5-5s5.5 2 5.5 5"/><path d="M16 5.4a3.2 3.2 0 0 1 0 6.2"/><path d="M17.5 15.4c2 .6 3.4 2.3 3.4 4.6"/></svg>
+      <span>Utang</span>
     </button>
     <button class="tab" data-goto="more">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h9M17 17h3"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="15" cy="17" r="2"/></svg>
-      <span>Pengaturan</span>
+      <span>Lainnya</span>
     </button>
   </nav>
 </div>
