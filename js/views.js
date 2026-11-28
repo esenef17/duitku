@@ -25,13 +25,14 @@ export function renderMonthLabel(month, { accountId = null } = {}) {
   $('#nextMonth').disabled = isNow;
 
   const days = daysInMonth(month);
-  const passed = isNow ? new Date().getDate() : days;
+  const last = isNow ? new Date().getDate() : days;
+  const range = `1–${last} ${MONTHS_FULL[m - 1].slice(0, 3)}`;
   const list = accountId
     ? txOfMonth(month).filter(t => t.accountId === accountId || (t.type === 'transfer' && t.toAccountId === accountId))
     : txOfMonth(month);
   $('#monthSub').textContent = list.length
-    ? `${list.length} transaksi · ${passed} hari`
-    : `${days} hari`;
+    ? `${list.length} transaksi · ${range}`
+    : range;
 }
 
 /* ═══════════ home ═══════════ */
@@ -224,6 +225,8 @@ export function txRow(t) {
 
 /* ═══════════ mutasi (statement) ═══════════ */
 
+const fmtChipBal = n => (n === 0 ? 'Rp 0' : rpShort(n));
+
 export function renderTx(month, { filter = 'all', query = '', accountId } = {}) {
   const list = accounts();
   const active = list.find(a => a.id === accountId) || list[0];
@@ -231,15 +234,21 @@ export function renderTx(month, { filter = 'all', query = '', accountId } = {}) 
   chips.innerHTML = list.map(a =>
     `<button class="acct-chip ${a.id === active.id ? 'is-active' : ''}" type="button" role="tab"
       aria-selected="${a.id === active.id}" data-stmt-account="${esc(a.id)}">
-      <span class="dot" style="background:${a.color}"></span>${esc(a.name)}<b>${rpShort(balanceOf(a.id))}</b>
+      <span class="dot" style="background:${a.color}"></span>${esc(a.name)}<b>${fmtChipBal(balanceOf(a.id))}</b>
     </button>`).join('');
 
   const st = statement(active.id, month);
+  const isNow = month === thisMonth();
+  $('#stmtScope').textContent = isNow
+    ? `Saldo per ${new Date().getDate()} ${MONTHS_FULL[new Date().getMonth()].slice(0, 3)}`
+    : 'Saldo akhir bulan';
   $('#stmtClosing').textContent = rp(st.closing);
   $('#stmtClosing').classList.toggle('neg', st.closing < 0);
   $('#stmtOpening').textContent = rp(st.opening);
   $('#stmtIn').textContent = rp(st.income);
   $('#stmtOut').textContent = rp(st.expense);
+  $('#stmtIn').classList.toggle('zero', !st.income);
+  $('#stmtOut').classList.toggle('zero', !st.expense);
 
   let rows = st.rows;
   if (filter !== 'all') rows = rows.filter(r => r.tx.type === filter);
@@ -255,7 +264,10 @@ export function renderTx(month, { filter = 'all', query = '', accountId } = {}) 
 
   const el = $('#txList');
   if (!rows.length) {
-    el.innerHTML = `<div class="empty">${icon('search', 26)}Belum ada mutasi yang cocok.<br>Ubah filter, kata kunci, atau bulan.</div>`;
+    const narrowed = filter !== 'all' || !!query;
+    el.innerHTML = narrowed
+      ? `<div class="empty">${icon('search', 26)}Tidak ada mutasi yang cocok.<br>Ubah saringan, kata kunci, atau bulan.</div>`
+      : `<div class="empty">${icon('receipt', 26)}Belum ada transaksi di ${MONTHS_FULL[Number(month.slice(5)) - 1]} ${month.slice(0, 4)}.<br><button class="btn outline empty-cta" data-newtx>Catat transaksi</button></div>`;
     return;
   }
 
@@ -263,7 +275,7 @@ export function renderTx(month, { filter = 'all', query = '', accountId } = {}) 
     <span>Tanggal</span><span>Keterangan</span><span>Jumlah</span><span>Saldo</span>
   </div>`;
 
-  const foot = `<div class="stmt-foot"><span>Menampilkan ${rows.length} dari ${st.rows.length} transaksi</span><span>Saldo berjalan</span></div>`;
+  const foot = `<div class="stmt-foot"><span>${rows.length === st.rows.length ? `${rows.length} transaksi` : `Menampilkan ${rows.length} dari ${st.rows.length} transaksi`}</span><span>Saldo setelah transaksi</span></div>`;
 
   el.innerHTML = head + rows.slice().reverse().map(({ tx: t, delta, balance }) => {
     const c = category(t.categoryId);
@@ -276,7 +288,7 @@ export function renderTx(month, { filter = 'all', query = '', accountId } = {}) 
     return `<button class="stmt-row" type="button" data-tx="${esc(t.id)}">
       <span class="c-date">${esc(fmtDate(t.date).replace(/ \d{4}$/, ''))}</span>
       <span class="c-desc"><b>${esc(title)}</b><small>${esc(meta)}</small></span>
-      <span class="c-amt ${inFlow ? 'pos' : 'neg'}">${inFlow ? '+' : '−'}${rp(Math.abs(delta)).replace('Rp ', '')}</span>
+      <span class="c-amt ${inFlow ? 'pos' : 'neg'}">${inFlow ? '+' : '−'}${rp(Math.abs(delta)).replace('Rp ', '')}<small class="c-run">${rp(balance).replace('Rp ', '')}</small></span>
       <span class="c-bal">${rp(balance).replace('Rp ', '')}</span>
     </button>`;
   }).join('') + foot;

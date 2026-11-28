@@ -130,7 +130,7 @@ document.addEventListener('click', async e => {
 
   if (e.target.closest('#prevMonth')) { state.month = shiftMonth(state.month, -1); render(); return; }
   if (e.target.closest('#nextMonth')) { state.month = shiftMonth(state.month, 1); render(); return; }
-  if (e.target.closest('#fabAdd')) { openTxForm(); return; }
+  if (e.target.closest('#fabAdd') || e.target.closest('[data-newtx]')) { openTxForm(); return; }
 
   const chip = e.target.closest('[data-stmt-account]');
   if (chip) { state.accountId = chip.dataset.stmtAccount; render(); return; }

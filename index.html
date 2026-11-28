@@ -152,14 +152,14 @@
 
       <div class="stmt-head">
         <div class="stmt-bal">
-          <span>Saldo akhir</span>
+          <span id="stmtScope">Saldo akhir</span>
           <b id="stmtClosing">Rp 0</b>
         </div>
-        <div class="stmt-pair">
-          <div><span>Masuk</span><b class="pos" id="stmtIn">Rp 0</b></div>
-          <div><span>Keluar</span><b class="neg" id="stmtOut">Rp 0</b></div>
+        <div class="stmt-ledger">
+          <div class="stmt-line"><span>Saldo awal</span><b id="stmtOpening">Rp 0</b></div>
+          <div class="stmt-line"><span>Masuk</span><b class="pos" id="stmtIn">Rp 0</b></div>
+          <div class="stmt-line"><span>Keluar</span><b class="neg zero" id="stmtOut">Rp 0</b></div>
         </div>
-        <div class="stmt-open"><span>Saldo awal</span><b id="stmtOpening">Rp 0</b></div>
       </div></div>
 
       <div class="tx-pane"><div class="toolbar">
@@ -167,10 +167,10 @@
           <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
           <input id="txSearch" aria-label="Cari transaksi" type="search" placeholder="Cari catatan atau kategori" autocomplete="off" spellcheck="false">
         </div>
-        <div class="segbar" id="txFilters">
+        <div class="segbar" id="txFilters" role="group" aria-label="Saring mutasi">
           <button class="is-active" data-filter="all">Semua</button>
-          <button data-filter="expense">Keluar</button>
           <button data-filter="income">Masuk</button>
+          <button data-filter="expense">Keluar</button>
           <button data-filter="transfer">Transfer</button>
         </div>
       </div>
